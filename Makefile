@@ -5,7 +5,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
 
-.PHONY: all build test vet fmt check run clean
+.PHONY: all build test vet fmt check run clean release
 
 all: check build
 
@@ -32,4 +32,7 @@ run: build
 	./$(BIN_DIR)/$(BINARY) serve --config configs/config.example.yaml
 
 clean:
-	rm -rf $(BIN_DIR) coverage.out coverage.html
+	rm -rf $(BIN_DIR) dist coverage.out coverage.html
+
+release:
+	./scripts/release.sh $(VERSION)

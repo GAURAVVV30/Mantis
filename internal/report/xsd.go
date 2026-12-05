@@ -22,6 +22,7 @@ const (
 	// DefaultSchemaVersion identifies the supported Stage 12 XML report schema version.
 	DefaultSchemaVersion = "mantis.stage12.report/v1"
 	maxXMLDepth          = 32
+	maxXMLTokens         = 250000
 )
 
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -62,6 +63,7 @@ func ValidateXMLBytes(raw []byte, maxBytes int64) error {
 func parseNodeTree(dec *xml.Decoder) (*xmlNode, error) {
 	var stack []*xmlNode
 	var root *xmlNode
+	tokens := 0
 
 	for {
 		tok, err := dec.Token()
@@ -70,6 +72,10 @@ func parseNodeTree(dec *xml.Decoder) (*xmlNode, error) {
 				break
 			}
 			return nil, err
+		}
+		tokens++
+		if tokens > maxXMLTokens {
+			return nil, fmt.Errorf("XML token count exceeds %d", maxXMLTokens)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:

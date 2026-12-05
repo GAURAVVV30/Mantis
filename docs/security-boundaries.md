@@ -201,6 +201,22 @@ Stage 13 exposes a local-only analyst web UI and REST API over `mantis serve` (`
 | Route & parameter validation | API handlers validate all IDs (`hasUnsafeID`), reject `..`/`/`/`\`/NUL with `400`, enforce `GET` vs `POST` method restrictions (`405`), and serve XML downloads with `Content-Disposition: attachment`. | `TestAnalystAPIEndpointsAndSecurityHeaders` |
 | Read-only sample & safe actions | Sample bytes are never served or rendered; no sandbox execution or host shell endpoints exist; report generation requires explicit confirmation and serializes concurrent writes. | `internal/analyst/server.go`, `internal/analyst/static/app.js` |
 
-## 15. Deferred Security Boundaries (Stage 14)
+## 15. Stage 14 Security Hardening, Remediation Log & Residual Risks
 
-- **Stage 14:** Dedicated adversarial validation across all boundaries.
+Stage 14 audited Stages 0–13 and remediated four confirmed findings, backed by `tests/adversarial_security_test.go`:
+
+| Finding ID | Severity | Component | Remediation | Verification |
+| --- | --- | --- | --- | --- |
+| `F-14-001` | Medium | `internal/analyst/server.go` | Added `requireSameOrigin` (`Sec-Fetch-Site` / `Origin` checks), `Content-Type: application/json` enforcement on `POST /api/v1/reports/generate`, and strict allowlist `hasUnsafeID` (`[A-Za-z0-9._:-]`). | `TestStage14AdversarialSecurityRegressionSuite` |
+| `F-14-002` | Low | `internal/analyst/server.go` | Sanitized `handleReportGenerate` error responses so host filesystem paths are not disclosed. | `TestStage14AdversarialSecurityRegressionSuite` |
+| `F-14-003` | Low | `internal/report/xsd.go` | Added `maxXMLTokens` (`250000`) bound in `parseNodeTree` alongside `maxXMLDepth` (`32`) and `max_report_bytes`. | `TestStage14AdversarialSecurityRegressionSuite` |
+| `F-14-004` | Medium | `internal/ai/backend.go` | Added defense-in-depth loopback host check inside `ai.NewBackend` when `allow_non_loopback` is `false`. | `TestStage14AdversarialSecurityRegressionSuite` |
+
+### Control Assurance Classification & Residual Risks
+
+- **Tested Controls (Automated):** Path traversal/symlink rejection, `O_NOFOLLOW` reads, XXE/DOCTYPE/entity-expansion rejection, XSD validation, canonical report digest tamper detection, Stage 3 evidence tamper detection, AI prompt delimiting & citation validation, Analyst API CSRF/ID/CSP/XSS defenses.
+- **Host-Gated / Unverified on This Host:** Live Firecracker KVM isolation (`TestStage4LiveFirecrackerMicroVMLifecycle`), live `nftables`/netns/INetSim containment (`TestStage5PrivilegedNetworkIsolationAndINetSim`), live Ollama inference (`TestStage10LiveOllamaIntegration`), and headless-browser E2E UI tests (Node/Playwright absent).
+- **Residual Risks:**
+  1. Single-analyst local deployment has no multi-user authentication/RBAC; `mantis serve` must remain bound to `127.0.0.1` on a trusted single-analyst host.
+  2. Single-host `0400`/`0440` permissions and SHA-256 chaining provide **tamper detection**, not hardware-enforced WORM tamper-proofing against a compromised root user.
+  3. No `govulncheck`/`gosec` binary was installed on this host; `go.mod` contains only `gopkg.in/yaml.v3 v3.0.1` plus Go `1.27.4` stdlib.

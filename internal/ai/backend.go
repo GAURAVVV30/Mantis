@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -55,6 +57,19 @@ func NewBackend(cfg config.AIConfig) (Backend, error) {
 	endpoint := strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/")
 	if endpoint == "" {
 		return nil, errors.New("ai.endpoint must not be empty")
+	}
+	if !cfg.AllowNonLoopback {
+		u, err := url.Parse(endpoint)
+		if err != nil {
+			return nil, fmt.Errorf("invalid ai.endpoint %q: %w", endpoint, err)
+		}
+		host := u.Hostname()
+		if host != "localhost" {
+			ip := net.ParseIP(host)
+			if ip == nil || !ip.IsLoopback() {
+				return nil, fmt.Errorf("ai.endpoint host %q must be loopback when allow_non_loopback is false", host)
+			}
+		}
 	}
 	client := &http.Client{
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {

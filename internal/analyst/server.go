@@ -566,6 +566,13 @@ func (s *Server) handleReportGenerate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	if ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))); !strings.HasPrefix(ct, "application/json") {
+		writeErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		return
+	}
 	var req struct {
 		CaseID      string `json:"case_id"`
 		ExecutionID string `json:"execution_id"`
@@ -586,7 +593,7 @@ func (s *Server) handleReportGenerate(w http.ResponseWriter, r *http.Request) {
 		ExecutionID: req.ExecutionID,
 	})
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeErr(w, http.StatusBadRequest, "report generation failed for requested case/execution")
 		return
 	}
 	writeJSON(w, http.StatusCreated, meta)
@@ -622,6 +629,9 @@ func (s *Server) handleReportDetailOrAction(w http.ResponseWriter, r *http.Reque
 	if strings.HasSuffix(rest, "/verify") {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !requireSameOrigin(w, r) {
 			return
 		}
 		id := strings.TrimSuffix(rest, "/verify")
@@ -709,11 +719,33 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	})
 }
 
+func requireSameOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" && sfs != "same-origin" && sfs != "none" {
+		writeErr(w, http.StatusForbidden, "cross-site state-changing request rejected")
+		return false
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		expectedHTTP := "http://" + r.Host
+		expectedHTTPS := "https://" + r.Host
+		if origin != expectedHTTP && origin != expectedHTTPS {
+			writeErr(w, http.StatusForbidden, "cross-origin state-changing request rejected")
+			return false
+		}
+	}
+	return true
+}
+
 func hasUnsafeID(id string) bool {
-	if id == "" || len(id) > 128 {
+	if id == "" || len(id) > 128 || strings.Contains(id, "..") {
 		return true
 	}
-	return strings.ContainsAny(id, "/\\") || strings.Contains(id, "..") || strings.ContainsRune(id, 0)
+	for _, r := range id {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == ':' || r == '-'
+		if !ok {
+			return true
+		}
+	}
+	return false
 }
 
 func parsePagination(r *http.Request, defLimit, maxLimit int) (int, int) {
