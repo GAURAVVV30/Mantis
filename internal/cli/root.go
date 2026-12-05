@@ -21,6 +21,7 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/network"
 	"github.com/GAURAVVV30/Mantis/internal/platform"
 	"github.com/GAURAVVV30/Mantis/internal/sandbox"
+	"github.com/GAURAVVV30/Mantis/internal/telemetry"
 )
 
 const usageText = `mantis - Malware Analysis & Network Threat Investigation System
@@ -49,6 +50,9 @@ Commands:
   execution status   Inspect an execution job state and transitions
   execution cancel   Cancel an active execution job
   execution list     List persisted execution jobs
+  telemetry status   Report telemetry collector readiness and sessions
+  telemetry sources  List supported telemetry sources and trust boundaries
+  telemetry inspect  Inspect telemetry session status and loss counters for an execution
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -123,6 +127,8 @@ func Execute(
 		return runNetwork(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "execution":
 		return runExecution(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "telemetry":
+		return runTelemetry(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2
@@ -1022,6 +1028,146 @@ func runNetwork(
 	return 0
 }
 
+func runTelemetry(
+	ctx context.Context,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+	getenv func(string) string,
+	globalCfgPath string,
+) int {
+	const telUsage = "usage: mantis telemetry <status|sources|inspect> [flags] [args]\n"
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, telUsage)
+		return 2
+	}
+
+	sub := args[0]
+	subArgs := args[1:]
+
+	switch sub {
+	case "status", "sources":
+		fs := flag.NewFlagSet("mantis telemetry "+sub, flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		cfgPath := globalCfgPath
+		var asJSON bool
+		fs.StringVar(&cfgPath, "config", globalCfgPath, "path to YAML configuration file")
+		fs.BoolVar(&asJSON, "json", false, "output telemetry diagnostics as JSON")
+		if err := fs.Parse(subArgs); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+
+		mgr, err := openTelemetryManager(cfgPath, getenv, stderr)
+		if err != nil {
+			writeCLIError(stdout, stderr, asJSON, err)
+			return 1
+		}
+
+		if sub == "sources" {
+			srcs := mgr.Sources()
+			if asJSON {
+				enc := json.NewEncoder(stdout)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(map[string]any{"sources": srcs})
+				return 0
+			}
+			for _, s := range srcs {
+				_, _ = fmt.Fprintf(stdout, "%s  enabled=%t  trust=%s  guest_tamperable=%t  mechanism=%s\n",
+					s.Name, s.Enabled, s.TrustLevel, s.GuestTamperable, s.CollectionMechanism)
+			}
+			return 0
+		}
+
+		st := mgr.Status(ctx)
+		if asJSON {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(st)
+			return 0
+		}
+		_, _ = fmt.Fprintf(stdout, "enabled: %t\nactive_sessions: %d\ntotal_sessions: %d\n",
+			st.Enabled, st.ActiveSessions, len(st.Sessions))
+		for _, s := range st.Sources {
+			_, _ = fmt.Fprintf(stdout, "  source=%s  enabled=%t  trust=%s\n", s.Name, s.Enabled, s.TrustLevel)
+		}
+		return 0
+
+	case "inspect":
+		fs := flag.NewFlagSet("mantis telemetry inspect", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		cfgPath := globalCfgPath
+		var asJSON bool
+		fs.StringVar(&cfgPath, "config", globalCfgPath, "path to YAML configuration file")
+		fs.BoolVar(&asJSON, "json", false, "output telemetry session as JSON")
+		if err := fs.Parse(subArgs); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		rest := fs.Args()
+		if len(rest) != 1 {
+			_, _ = io.WriteString(stderr, "usage: mantis telemetry inspect [--config path] [--json] <execution-id>\n")
+			return 2
+		}
+
+		mgr, err := openTelemetryManager(cfgPath, getenv, stderr)
+		if err != nil {
+			writeCLIError(stdout, stderr, asJSON, err)
+			return 1
+		}
+		sess, err := mgr.InspectSession(ctx, interfaces.ExecutionID(rest[0]))
+		if err != nil {
+			writeCLIError(stdout, stderr, asJSON, err)
+			return 1
+		}
+		if asJSON {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(sess)
+			return 0
+		}
+		_, _ = fmt.Fprintf(stdout, "execution_id: %s\ncase_id: %s\nstate: %s\naccepted_events: %d\ncomplete: %t\ndropped_buffer_full: %d\ndropped_rate_limit: %d\nrejected_auth: %d\nrejected_malformed: %d\nrejected_oversized: %d\n",
+			sess.ExecutionID, sess.CaseID, sess.State, sess.AcceptedEvents, sess.Loss.Complete,
+			sess.Loss.DroppedBufferFull, sess.Loss.DroppedRateLimit, sess.Loss.RejectedAuth,
+			sess.Loss.RejectedMalformed, sess.Loss.RejectedOversized)
+		return 0
+
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown telemetry subcommand %q\n%s", sub, telUsage)
+		return 2
+	}
+}
+
+func openTelemetryManager(cfgPath string, getenv func(string) string, logOut io.Writer) (*telemetry.Manager, error) {
+	cfg, err := config.Load(cfgPath, getenv)
+	if err != nil {
+		return nil, err
+	}
+	log, err := logger.New(cfg.Logging, logOut)
+	if err != nil {
+		return nil, err
+	}
+	caseMgr, err := cases.NewManager(cfg.Storage.CasesDir)
+	if err != nil {
+		return nil, err
+	}
+	evStore, err := evidence.NewStore(
+		cfg.Storage.EvidenceDir,
+		cfg.Storage.TempDir,
+		cfg.Evidence.MaxEvidenceBytes,
+		cfg.Evidence.RetentionDays,
+		caseMgr,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return telemetry.NewManager(cfg, log, evStore)
+}
+
 func runExecution(
 	ctx context.Context,
 	args []string,
@@ -1259,5 +1405,9 @@ func openExecutionController(cfgPath string, getenv func(string) string, logOut 
 	if err != nil {
 		return nil, err
 	}
-	return execution.NewController(cfg, log, caseMgr, evStore, sbRt, netCtrl)
+	telMgr, err := telemetry.NewManager(cfg, log, evStore)
+	if err != nil {
+		return nil, err
+	}
+	return execution.NewController(cfg, log, caseMgr, evStore, sbRt, netCtrl, execution.WithTelemetry(telMgr))
 }

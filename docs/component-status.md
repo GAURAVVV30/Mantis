@@ -26,15 +26,15 @@ At the initial repository inspection (`204e330`), zero Go components existed; on
 | App & Lifecycle | `internal/app/app.go`, `lifecycle.go` | Stage 1 | Tested | State machine, ordered startup, rollback, graceful shutdown, `RunDoctor` |
 | Health & Readiness | `internal/health/health.go` | Stage 1 | Tested | `/healthz` and `/readyz` HTTP endpoints with method restrictions |
 | Platform Signals | `internal/platform/signals.go` | Stage 1 | Verified | `SIGINT` / `SIGTERM` context cancellation verified via `mantis serve` |
-| Future Contracts | `internal/interfaces/contracts.go` | Stage 1 | Partially Implemented | `SampleIngestor`, `CaseManager`, `EvidenceStore`, `SandboxRuntime`, `NetworkController`, and `ExecutionController` implemented; Stages 7–12 remain contracts only |
+| Future Contracts | `internal/interfaces/contracts.go` | Stage 1 | Partially Implemented | `SampleIngestor`, `CaseManager`, `EvidenceStore`, `SandboxRuntime`, `NetworkController`, `ExecutionController`, and `TelemetryCollector` implemented; Stages 9–12 remain contracts only |
 | Sample Identification & Store | `internal/sample/` | Stage 2 | Tested | Magic-byte identification, streaming SHA-256, `0400` content-addressed storage, non-overwrite |
 | Case Management | `internal/cases/` | Stage 2 | Tested | `CASE-*` IDs, lifecycle state transitions, SHA-256 duplicate index, manifests, `interfaces.CaseManager` |
 | Sample Ingestion Service | `internal/ingest/` | Stage 2–3 | Verified | Path/symlink/regular-file validation, audit logs, Stage 3 raw evidence registration |
 | Evidence Storage & Provenance | `internal/evidence/` | Stage 3 | Verified | `blobs/raw` vs `blobs/derived`, `0400` sealed records, hash-chained custody log, manifests, `interfaces.EvidenceStore` |
 | Firecracker Sandbox Runtime | `internal/sandbox/` | Stage 4 | Verified (mock/unit; live VM host-gated) | `FirecrackerRuntime`, UDS API client, process supervisor, disposable rootfs overlay, prerequisite checks, `interfaces.SandboxRuntime`; live VM boot skipped when `firecracker`/assets absent |
 | Network Isolation & INetSim | `internal/network/` | Stage 5 | Verified (mock/unit; privileged netns host-gated) | `IsolationManager`, `/30` netns/TAP topology, `nftables` default-deny rules, INetSim config & supervisor, `interfaces.NetworkController`; privileged netns test skipped when `CAP_NET_ADMIN`/`inetsim` absent |
-| Execution Controller | `internal/execution/` | Stage 6 | Verified (mock/unit; live VM/netns host-gated) | `Controller`, 13-state lifecycle, fail-closed preconditions, safe staging, timeout/cancel/crash/reconcile recovery, derived summary artifact, `interfaces.ExecutionController` |
-| Telemetry & eBPF Monitoring | — | Stage 7 | Not Implemented | Deferred to Stage 7 |
+| Execution Controller | `internal/execution/` | Stage 6–7 | Verified (mock/unit; live VM/netns host-gated) | `Controller`, 13-state lifecycle, fail-closed preconditions, safe staging, timeout/cancel/crash/reconcile recovery, telemetry hooks, `interfaces.ExecutionController` |
+| Telemetry & Behavioral Monitoring | `internal/telemetry/` | Stage 7 | Verified (unit/UDS/integration) | Bounded collector, authenticated guest UDS (`guest.sock`), host-vs-guest trust tags, loss accounting, raw & summary evidence registration, `interfaces.TelemetryCollector` |
 | Telemetry Normalization & Timeline | — | Stage 8 | Not Implemented | Deferred to Stage 8 |
 | Threat Intel & SQLite KB | — | Stage 9 | Not Implemented | Deferred to Stage 9 |
 | Local AI Analysis & RAG | — | Stage 10 | Not Implemented | Deferred to Stage 10 |

@@ -111,8 +111,25 @@ Stage 6 enforces fail-closed orchestration across case/evidence validation, netw
 - Execution timeout and cancellation bound wall-clock execution duration, **not** guest-side isolation; containment relies on Stage 4 KVM/Firecracker/jailer and Stage 5 `nftables`/INetSim isolation.
 - `audit.jsonl` is an append-only local operational audit log (sequenced, UTC), not tamper-proof against a privileged host/root compromise.
 
-## 8. Deferred Security Boundaries (Stages 7–15)
+## 8. Stage 7 Security Boundaries (Telemetry & Behavioral Monitoring)
 
-- **Stage 7–8:** vsock authentication, host-vs-guest telemetry provenance tagging, sequence integrity.
+Stage 7 enforces strict separation between host-observed facts and untrusted guest telemetry:
+
+| Boundary | Control in Stage 7 | Verification |
+| --- | --- | --- |
+| Host vs guest trust separation | Host sources (`host_runtime`, `network_boundary`, `execution_lifecycle`) are tagged `host_observed`; guest frames (`guest_vsock`) are tagged `guest_untrusted` with separate `SourceTimestamp` and host-assigned `HostReceiptTimestamp` + `HostSequence`. | `TestSessionLifecycleGuestTransportAndEvidence` |
+| Authenticated guest transport | Per-session `guest.sock` (`0600`, `sun_path <= 107` bytes, non-symlink) validates a 32-byte random per-session token via `subtle.ConstantTimeCompare`. | `TestSessionLifecycleGuestTransportAndEvidence` |
+| Strict schema & command rejection | `ValidateGuestFrame` accepts only `message_type == "telemetry_event"` and allowlisted categories; arbitrary commands, oversized frames (`> max_event_bytes`), malformed JSON, and control characters are rejected and counted. | `TestValidateGuestFrame`, `TestSessionLifecycleGuestTransportAndEvidence` |
+| Bounded resources & loss accounting | Enforces `buffer_capacity`, `max_events_per_sec`, `max_session_bytes`, and `max_concurrent_sessions`; drops are never silent (`LossSummary.Complete` flips `false`). | `TestRateLimitDiskLimitAndConcurrentIsolation` |
+| Evidence preservation | Raw telemetry JSONL (`ClassRaw`) and loss summary (`ClassDerived`) are registered separately in Stage 3 `evidence.Store`. | `TestSessionLifecycleGuestTransportAndEvidence`, `TestStage7ExecutionWithTelemetryIntegration` |
+
+### Stage 7 Known Blind Spots & Residual Risks
+
+- Malware running with guest privileges can disable, blind, or spoof the guest telemetry agent; MANTIS never treats guest telemetry as sole ground truth.
+- Host-side `host_runtime` and `network_boundary` observe lifecycle and boundary metadata only and cannot see internal guest syscalls when a guest agent is absent or disabled.
+
+## 9. Deferred Security Boundaries (Stages 8–15)
+
+- **Stage 8:** Deterministic event normalization, deduplication, and timeline reconstruction.
 - **Stage 9–12:** Offline threat intel verification, prompt injection defense, deterministic risk rules, XXE-safe XML generation and schema validation.
 - **Stage 14:** Dedicated adversarial validation across all boundaries.

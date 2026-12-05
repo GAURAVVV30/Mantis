@@ -160,3 +160,15 @@ Stage 6 coordinates controlled execution across `cases`, `evidence`, `sandbox`, 
   - `store.go`: Atomic job persistence (`job.json`), `.mantis-exec-owner.json` ownership markers, and append-only `audit.jsonl` event logs.
   - `controller.go`: `Controller` implementing `interfaces.ExecutionController` (`Execute`, `Cancel`) plus `StartJob`, `RunJob`, `Wait`, `Status`, `List`, `AuditEvents`, and `Reconcile` (recovers interrupted non-terminal jobs on controller restart as `FAILED` and cleans owned resources).
 - `internal/cli/root.go`: Exposes `mantis execution start`, `status`, `cancel`, and `list`.
+
+## 10. Stage 7 Telemetry & Behavioral Monitoring Architecture
+
+Stage 7 adds bounded, execution-scoped telemetry collection without introducing Stage 8+ correlation, threat intel, AI, or reporting:
+
+- `internal/telemetry/`:
+  - `model.go`: Versioned schema (`mantis.stage7.telemetry/v1`), strict `GuestFrame` validation (`message_type == "telemetry_event"`, bounded metadata/strings, rejecting unknown commands), `TrustLevel` (`host_observed` vs `guest_untrusted`), and `LossSummary` (`dropped_buffer_full`, `dropped_rate_limit`, `dropped_disk_limit`, `rejected_malformed`, `rejected_oversized`, `rejected_auth`, `source_errors`, `complete`).
+  - `sources.go`: `SourceCatalog` documenting `host_runtime`, `network_boundary`, `execution_lifecycle`, and `guest_vsock` with mechanisms, required permissions, tamperability, and blind spots.
+  - `transport.go`: Per-session `guest.sock` (`0600`, `sun_path <= 107` bytes) authenticated via 32-byte random per-session token using constant-time comparison and bounded frame reading.
+  - `collector.go`: `Manager` implementing `interfaces.TelemetryCollector` (`Collect`) plus `StartSession`, `IngestHostEvent`, `StopSession`, `Status`, `InspectSession`, and `Sources`. Enforces bounded buffer capacity, per-second rate limits, and max session disk bytes, then registers raw JSONL (`telemetry_raw`, `ClassRaw`) and loss summary (`telemetry_summary`, `ClassDerived`) as Stage 3 evidence.
+- `internal/execution/controller.go`: Integrates optional `WithTelemetry` lifecycle hooks to start/stop collection and attach telemetry evidence IDs to `Job.CollectedEvidenceIDs`.
+- `internal/cli/root.go`: Exposes `mantis telemetry status`, `sources`, and `inspect`.

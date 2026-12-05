@@ -17,6 +17,7 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/logger"
 	"github.com/GAURAVVV30/Mantis/internal/network"
 	"github.com/GAURAVVV30/Mantis/internal/sandbox"
+	"github.com/GAURAVVV30/Mantis/internal/telemetry"
 )
 
 var (
@@ -45,6 +46,13 @@ func WithGuestMonitor(fn GuestMonitorFunc) Option {
 	}
 }
 
+// WithTelemetry attaches a Stage 7 telemetry Manager to the execution controller.
+func WithTelemetry(tm *telemetry.Manager) Option {
+	return func(c *Controller) {
+		c.telemetry = tm
+	}
+}
+
 type activeRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -59,6 +67,7 @@ type Controller struct {
 	evidence  evidence.Repository
 	sandbox   sandbox.Runtime
 	network   network.Controller
+	telemetry *telemetry.Manager
 	store     *jobStore
 	monitorFn GuestMonitorFunc
 
@@ -289,6 +298,10 @@ func (c *Controller) StartJob(ctx context.Context, req Request) (Job, error) {
 		if err := CleanupStaging(jobDir, execID); err != nil {
 			cleanErrs = append(cleanErrs, err)
 		}
+		if c.telemetry != nil && c.cfg.Telemetry.Enabled {
+			_, _ = c.telemetry.StopSession(context.Background(), execID)
+			_ = c.telemetry.CleanupSession(execID)
+		}
 		if len(cleanErrs) > 0 {
 			job.CleanupError = errors.Join(cleanErrs...).Error()
 		}
@@ -336,6 +349,15 @@ func (c *Controller) StartJob(ctx context.Context, req Request) (Job, error) {
 		return cleanupOnPrepareErr(StateFailed, err)
 	}
 
+	if c.telemetry != nil && c.cfg.Telemetry.Enabled {
+		if _, _, err := c.telemetry.StartSession(ctx, req.CaseID, execID); err != nil {
+			return cleanupOnPrepareErr(StateFailed, fmt.Errorf("start telemetry session: %w", err))
+		}
+		c.telemetry.IngestHostEvent(execID, "network_boundary", telemetry.CategoryNetwork, "isolation_verified", map[string]string{
+			"backend": c.cfg.Network.FirewallBackend,
+		})
+	}
+
 	// Start sandbox and transition to RUNNING.
 	if err := c.sandbox.Start(ctx, execID); err != nil {
 		return cleanupOnPrepareErr(StateFailed, fmt.Errorf("start sandbox: %w", err))
@@ -345,6 +367,10 @@ func (c *Controller) StartJob(ctx context.Context, req Request) (Job, error) {
 	job.StartedAt = &startedAt
 	if err := c.transition(&job, StateRunning, "controlled execution started"); err != nil {
 		return cleanupOnPrepareErr(StateFailed, err)
+	}
+	if c.telemetry != nil && c.cfg.Telemetry.Enabled {
+		c.telemetry.IngestHostEvent(execID, "execution_lifecycle", telemetry.CategoryExecution, "execution_started", nil)
+		c.telemetry.IngestHostEvent(execID, "host_runtime", telemetry.CategoryRuntime, "sandbox_started", nil)
 	}
 	c.recordAudit(&job, "execution_started", actor, "success", staged.StagedSHA256, fmt.Sprintf("timeout=%s", timeout))
 
@@ -548,6 +574,27 @@ func (c *Controller) superviseRun(runCtx context.Context, ar *activeRun, job Job
 
 	// COLLECTING
 	_ = c.transition(&job, StateCollecting, "registering execution summary artifact")
+	if c.telemetry != nil && c.cfg.Telemetry.Enabled {
+		c.telemetry.IngestHostEvent(job.ExecutionID, "host_runtime", telemetry.CategoryRuntime, "sandbox_stopped", map[string]string{
+			"outcome": string(targetOutcome),
+		})
+		telStatus, telErr := c.telemetry.StopSession(context.Background(), job.ExecutionID)
+		if telErr != nil {
+			c.recordAudit(&job, "telemetry_collected", "telemetry-collector", "failure", "", telErr.Error())
+			job.CleanupError = fmt.Sprintf("telemetry stop: %v", telErr)
+			targetOutcome = StateFailed
+		} else {
+			if telStatus.RawEvidenceID != "" {
+				job.CollectedEvidenceIDs = append(job.CollectedEvidenceIDs, telStatus.RawEvidenceID)
+			}
+			if telStatus.SummaryEvidenceID != "" {
+				job.CollectedEvidenceIDs = append(job.CollectedEvidenceIDs, telStatus.SummaryEvidenceID)
+			}
+			c.recordAudit(&job, "telemetry_collected", "telemetry-collector", "success", string(telStatus.RawEvidenceID), fmt.Sprintf("events=%d complete=%t", telStatus.AcceptedEvents, telStatus.Loss.Complete))
+		}
+		_ = c.telemetry.CleanupSession(job.ExecutionID)
+	}
+
 	evID, collectErr := c.collectExecutionSummary(context.Background(), &job, targetOutcome)
 	if collectErr != nil {
 		c.recordAudit(&job, "artifact_collected", "evidence-store", "failure", "", collectErr.Error())

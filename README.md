@@ -11,7 +11,8 @@
 - **Stage 4 (Sandbox Runtime Abstraction & Firecracker Integration):** Verified (mock/unit verified; live VM test requires host `firecracker` + kernel/rootfs)
 - **Stage 5 (Network Isolation & INetSim Integration):** Verified (mock/unit verified; live netns/INetSim test requires `CAP_NET_ADMIN` + `inetsim`)
 - **Stage 6 (Execution Controller & Detonation Lifecycle):** Verified (mock/fake-runtime verified; live VM/netns execution requires Stage 4+5 host prerequisites)
-- **Stages 7–15:** Not started (strictly gated)
+- **Stage 7 (Telemetry & Behavioral Monitoring):** Verified (unit/UDS/Stage-6 integration verified; live in-guest eBPF agent requires Stage 4+5 host prerequisites)
+- **Stages 8–15:** Not started (strictly gated)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 
@@ -34,7 +35,8 @@ mantis/
 │   ├── network/          # Stage 5 isolated netns/nftables & INetSim controller
 │   ├── platform/         # OS signal handling
 │   ├── sample/           # Stage 2 magic-byte ID & content-addressed store
-│   └── sandbox/          # Stage 4 sandbox runtime & Firecracker adapter
+│   ├── sandbox/          # Stage 4 sandbox runtime & Firecracker adapter
+│   └── telemetry/        # Stage 7 bounded telemetry collector & guest UDS transport
 ├── configs/              # Example YAML configuration
 ├── docs/                 # Architecture, status, dependency & security docs
 ├── scripts/              # Verification scripts
@@ -75,6 +77,9 @@ Note: The Stage 1 specification lists `maa` command examples (`maa version`, `ma
 ./bin/mantis execution status --config configs/config.example.yaml <EXECUTION-ID>
 ./bin/mantis execution cancel --config configs/config.example.yaml <EXECUTION-ID>
 ./bin/mantis execution list --config configs/config.example.yaml
+./bin/mantis telemetry status --config configs/config.example.yaml
+./bin/mantis telemetry sources --config configs/config.example.yaml
+./bin/mantis telemetry inspect --config configs/config.example.yaml <EXECUTION-ID>
 ```
 
 ### Stage 4 Host Prerequisites (Firecracker)

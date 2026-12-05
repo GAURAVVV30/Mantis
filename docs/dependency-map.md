@@ -40,7 +40,13 @@ cmd/mantis
           │      ├── internal/interfaces
           │      ├── internal/logger
           │      ├── internal/network
-          │      └── internal/sandbox
+          │      ├── internal/sandbox
+          │      └── internal/telemetry
+          │             ├── internal/config
+          │             ├── internal/evidence
+          │             ├── internal/interfaces
+          │             └── internal/logger
+          ├── internal/telemetry
           ├── internal/config
           ├── internal/logger
           └── internal/platform
@@ -58,11 +64,12 @@ cmd/mantis
 8. `internal/evidence` depends only on `internal/interfaces`, `internal/sample`, and the Go standard library (validating `CaseID` references via the minimal `CaseLookup` interface).
 9. `internal/sandbox` depends only on `internal/config`, `internal/logger`, `internal/interfaces`, and the Go standard library (`net`, `net/http`, `os/exec`, `syscall`, `sync`, `time`).
 10. `internal/network` depends only on `internal/config`, `internal/logger`, `internal/interfaces`, and the Go standard library (`net`, `os/exec`, `syscall`, `sync`, `time`).
-11. `internal/execution` coordinates `cases`, `evidence`, `sandbox`, `network`, `config`, `logger`, and `interfaces`.
-12. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
-13. `internal/app` coordinates `config`, `logger`, `health`, and lifecycle management.
-14. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, and `execution` commands.
-15. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
+11. `internal/telemetry` depends only on `config`, `evidence`, `logger`, `interfaces`, and the Go standard library (`crypto/rand`, `crypto/subtle`, `net`, `os`, `sync`, `time`).
+12. `internal/execution` coordinates `cases`, `evidence`, `sandbox`, `network`, `telemetry`, `config`, `logger`, and `interfaces`.
+13. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
+14. `internal/app` coordinates `config`, `logger`, `health`, and lifecycle management.
+15. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, `execution`, and `telemetry` commands.
+16. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
 
 ## 2. External Go Dependencies
 
@@ -70,7 +77,7 @@ cmd/mantis
 | --- | --- | --- | --- |
 | `gopkg.in/yaml.v3` | YAML configuration parsing | Go stdlib lacks YAML decoding; required for `configs/config.example.yaml` with `KnownFields(true)` strict parsing | Stage 1 |
 
-No external Go dependencies were added in Stages 2, 3, 4, 5, or 6.
+No external Go dependencies were added in Stages 2–7.
 
 ## 3. Planned Future External / System Dependencies (Not Active in Stage 1)
 

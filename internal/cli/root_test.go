@@ -14,6 +14,7 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/ingest"
 	"github.com/GAURAVVV30/Mantis/internal/network"
 	"github.com/GAURAVVV30/Mantis/internal/sandbox"
+	"github.com/GAURAVVV30/Mantis/internal/telemetry"
 )
 
 func TestCLIVersion(t *testing.T) {
@@ -301,5 +302,34 @@ func TestCLIExecutionListAndFailClosedStart(t *testing.T) {
 	code = Execute(context.Background(), []string{"execution", "start", "--case", "CASE-missing", "--evidence", "EVD-missing", "--json"}, &stdout, &stderr, getenv, app.DefaultBuildInfo("", "", ""))
 	if code != 1 {
 		t.Fatalf("expected exit 1 for fail-closed execution start, got %d", code)
+	}
+}
+
+func TestCLITelemetryStatusAndSources(t *testing.T) {
+	root := t.TempDir()
+	envMap := map[string]string{
+		"MANTIS_DATA_DIR": filepath.Join(root, "data"),
+		"MANTIS_TEMP_DIR": filepath.Join(root, "tmp"),
+	}
+	getenv := func(k string) string { return envMap[k] }
+
+	var stdout, stderr bytes.Buffer
+	code := Execute(context.Background(), []string{"telemetry", "status", "--json"}, &stdout, &stderr, getenv, app.DefaultBuildInfo("", "", ""))
+	if code != 0 {
+		t.Fatalf("telemetry status failed (code=%d): %s", code, stderr.String())
+	}
+	var st telemetry.TelemetryStatus
+	if err := json.Unmarshal(stdout.Bytes(), &st); err != nil {
+		t.Fatalf("decode telemetry status json: %v", err)
+	}
+	if !st.Enabled || len(st.Sources) != 4 {
+		t.Errorf("unexpected telemetry status: %+v", st)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Execute(context.Background(), []string{"telemetry", "sources", "--json"}, &stdout, &stderr, getenv, app.DefaultBuildInfo("", "", ""))
+	if code != 0 || !strings.Contains(stdout.String(), `"guest_vsock"`) {
+		t.Fatalf("telemetry sources failed (code=%d): stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
 }
