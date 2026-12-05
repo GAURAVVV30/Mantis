@@ -56,6 +56,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if cfg.Storage.TelemetryDir == def.Storage.TelemetryDir {
 			cfg.Storage.TelemetryDir = filepath.Join(cfg.Storage.DataDir, "telemetry")
 		}
+		if cfg.Storage.ProcessingDir == def.Storage.ProcessingDir {
+			cfg.Storage.ProcessingDir = filepath.Join(cfg.Storage.DataDir, "processing")
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -168,6 +171,9 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := strings.TrimSpace(getenv("MANTIS_TELEMETRY_DIR")); v != "" {
 		cfg.Storage.TelemetryDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_PROCESSING_DIR")); v != "" {
+		cfg.Storage.ProcessingDir = v
 	}
 
 	if err := applyInt64Env(getenv, "MANTIS_MAX_SAMPLE_BYTES", &cfg.Ingestion.MaxSampleBytes); err != nil {
@@ -309,6 +315,31 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 		return err
 	}
 	if err := applyIntEnv(getenv, "MANTIS_TELEMETRY_MAX_CONCURRENT_SESSIONS", &cfg.Telemetry.MaxConcurrentSessions); err != nil {
+		return err
+	}
+
+	if err := applyInt64Env(getenv, "MANTIS_PROCESSING_MAX_INPUT_BYTES", &cfg.Processing.MaxInputBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_PROCESSING_MAX_EVENTS", &cfg.Processing.MaxEvents); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_PROCESSING_MAX_LINE_BYTES", &cfg.Processing.MaxLineBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_PROCESSING_MAX_DERIVED_RECORDS", &cfg.Processing.MaxDerivedRecords); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_PROCESSING_CORRELATION_WINDOW", &cfg.Processing.CorrelationWindow); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_PROCESSING_MAX_CLOCK_SKEW", &cfg.Processing.MaxClockSkew); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_PROCESSING_TIMEOUT", &cfg.Processing.ProcessingTimeout); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_PROCESSING_MAX_CONCURRENT_JOBS", &cfg.Processing.MaxConcurrentJobs); err != nil {
 		return err
 	}
 

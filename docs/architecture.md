@@ -172,3 +172,14 @@ Stage 7 adds bounded, execution-scoped telemetry collection without introducing 
   - `collector.go`: `Manager` implementing `interfaces.TelemetryCollector` (`Collect`) plus `StartSession`, `IngestHostEvent`, `StopSession`, `Status`, `InspectSession`, and `Sources`. Enforces bounded buffer capacity, per-second rate limits, and max session disk bytes, then registers raw JSONL (`telemetry_raw`, `ClassRaw`) and loss summary (`telemetry_summary`, `ClassDerived`) as Stage 3 evidence.
 - `internal/execution/controller.go`: Integrates optional `WithTelemetry` lifecycle hooks to start/stop collection and attach telemetry evidence IDs to `Job.CollectedEvidenceIDs`.
 - `internal/cli/root.go`: Exposes `mantis telemetry status`, `sources`, and `inspect`.
+
+## 11. Stage 8 Telemetry Processing & Correlation Architecture
+
+Stage 8 transforms raw Stage 7 telemetry into deterministic, evidence-backed behavioral records without introducing Stage 9+ threat intel, AI, MITRE mapping, or XML reporting:
+
+- `internal/correlation/`:
+  - `model.go`: Defines `NormalizedEvent` (`mantis.stage8.normalized/v1`), `Correlation` (`mantis.stage8.rules/v1`), `BehavioralRecord` (`mantis.stage8.behavior/v1`), `ProcessingStatus`, and `TimestampConfidence` (`high`, `medium`, `low`).
+  - `normalize.go`: Streaming JSONL ingestion (`NormalizeStream`) enforcing `max_input_bytes`, `max_events`, and `max_line_bytes`, schema version checks, clock-skew detection, deterministic duplicate fingerprinting, sequence gap detection (`OrderingUncertain`), and deterministic sorting.
+  - `correlate.go`: Case/execution-scoped correlation engine (`R001_PROCESS_ANCESTRY`, `R002_PROCESS_FILE_ACTIVITY`, `R003_DNS_NETWORK_PROXIMITY`, `R004_EXECUTION_RUNTIME_LIFECYCLE`) emitting factual, non-verdict `BehavioralRecord` summaries.
+  - `pipeline.go`: `Processor` verifying raw telemetry SHA-256, enforcing `max_concurrent_jobs`, supporting idempotent reprocessing via `SourceSHA256` + `ConfigDigest`, and registering `normalized_telemetry`, `telemetry_correlations`, and `behavioral_records` as `evidence.ClassDerived` artifacts in Stage 3.
+- `internal/cli/root.go`: Exposes `mantis telemetry process`, `correlations`, `behavior`, and `processing-status`.

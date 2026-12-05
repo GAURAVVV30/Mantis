@@ -35,7 +35,7 @@ At the initial repository inspection (`204e330`), zero Go components existed; on
 | Network Isolation & INetSim | `internal/network/` | Stage 5 | Verified (mock/unit; privileged netns host-gated) | `IsolationManager`, `/30` netns/TAP topology, `nftables` default-deny rules, INetSim config & supervisor, `interfaces.NetworkController`; privileged netns test skipped when `CAP_NET_ADMIN`/`inetsim` absent |
 | Execution Controller | `internal/execution/` | Stage 6–7 | Verified (mock/unit; live VM/netns host-gated) | `Controller`, 13-state lifecycle, fail-closed preconditions, safe staging, timeout/cancel/crash/reconcile recovery, telemetry hooks, `interfaces.ExecutionController` |
 | Telemetry & Behavioral Monitoring | `internal/telemetry/` | Stage 7 | Verified (unit/UDS/integration) | Bounded collector, authenticated guest UDS (`guest.sock`), host-vs-guest trust tags, loss accounting, raw & summary evidence registration, `interfaces.TelemetryCollector` |
-| Telemetry Normalization & Timeline | — | Stage 8 | Not Implemented | Deferred to Stage 8 |
+| Telemetry Processing & Correlation | `internal/correlation/` | Stage 8 | Verified (unit/integration) | Deterministic streaming normalization, clock-skew & gap handling, duplicate fingerprinting, `R001`–`R004` correlation rules, factual behavioral records, derived evidence registration |
 | Threat Intel & SQLite KB | — | Stage 9 | Not Implemented | Deferred to Stage 9 |
 | Local AI Analysis & RAG | — | Stage 10 | Not Implemented | Deferred to Stage 10 |
 | MITRE ATT&CK & Risk Scoring | — | Stage 11 | Not Implemented | Deferred to Stage 11 |

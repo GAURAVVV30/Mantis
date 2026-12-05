@@ -13,6 +13,7 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/app"
 	"github.com/GAURAVVV30/Mantis/internal/cases"
 	"github.com/GAURAVVV30/Mantis/internal/config"
+	"github.com/GAURAVVV30/Mantis/internal/correlation"
 	"github.com/GAURAVVV30/Mantis/internal/evidence"
 	"github.com/GAURAVVV30/Mantis/internal/execution"
 	"github.com/GAURAVVV30/Mantis/internal/ingest"
@@ -51,8 +52,12 @@ Commands:
   execution cancel   Cancel an active execution job
   execution list     List persisted execution jobs
   telemetry status   Report telemetry collector readiness and sessions
-  telemetry sources  List supported telemetry sources and trust boundaries
-  telemetry inspect  Inspect telemetry session status and loss counters for an execution
+  telemetry sources           List supported telemetry sources and trust boundaries
+  telemetry inspect           Inspect telemetry session status and loss counters for an execution
+  telemetry process           Normalize and correlate collected telemetry for an execution
+  telemetry correlations      Show correlated behavioral relationships for an execution
+  telemetry behavior          Show factual behavioral records for an execution
+  telemetry processing-status Show Stage 8 processing completeness and provenance status
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -1036,7 +1041,7 @@ func runTelemetry(
 	getenv func(string) string,
 	globalCfgPath string,
 ) int {
-	const telUsage = "usage: mantis telemetry <status|sources|inspect> [flags] [args]\n"
+	const telUsage = "usage: mantis telemetry <status|sources|inspect|process|correlations|behavior|processing-status> [flags] [args]\n"
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, telUsage)
 		return 2
@@ -1136,6 +1141,113 @@ func runTelemetry(
 			sess.Loss.RejectedMalformed, sess.Loss.RejectedOversized)
 		return 0
 
+	case "process", "correlations", "behavior", "processing-status":
+		fs := flag.NewFlagSet("mantis telemetry "+sub, flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		cfgPath := globalCfgPath
+		var asJSON bool
+		fs.StringVar(&cfgPath, "config", globalCfgPath, "path to YAML configuration file")
+		fs.BoolVar(&asJSON, "json", false, "output result as JSON")
+		if err := fs.Parse(subArgs); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		rest := fs.Args()
+		if len(rest) != 1 {
+			_, _ = fmt.Fprintf(stderr, "usage: mantis telemetry %s [--config path] [--json] <execution-id>\n", sub)
+			return 2
+		}
+		execID := interfaces.ExecutionID(rest[0])
+
+		proc, err := openTelemetryProcessor(cfgPath, getenv, stderr)
+		if err != nil {
+			writeCLIError(stdout, stderr, asJSON, err)
+			return 1
+		}
+
+		switch sub {
+		case "process":
+			res, err := proc.ProcessExecution(ctx, execID)
+			if err != nil {
+				writeCLIError(stdout, stderr, asJSON, err)
+				return 1
+			}
+			if asJSON {
+				enc := json.NewEncoder(stdout)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(res)
+				return 0
+			}
+			_, _ = fmt.Fprintf(stdout, "execution_id: %s\nstate: %s\nsource_evidence_id: %s\nnormalized: %d\nduplicates: %d\nmalformed: %d\ncorrelations: %d\nbehaviors: %d\n",
+				res.Status.ExecutionID, res.Status.State, res.Status.SourceEvidenceID,
+				res.Status.NormalizedCount, res.Status.DuplicateCount, res.Status.MalformedCount,
+				res.Status.CorrelationCount, res.Status.BehavioralRecordCount)
+			return 0
+
+		case "correlations":
+			cors, err := proc.Correlations(ctx, execID)
+			if err != nil {
+				writeCLIError(stdout, stderr, asJSON, err)
+				return 1
+			}
+			if asJSON {
+				enc := json.NewEncoder(stdout)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(map[string]any{"correlations": cors})
+				return 0
+			}
+			if len(cors) == 0 {
+				_, _ = io.WriteString(stdout, "no correlations found\n")
+				return 0
+			}
+			for _, c := range cors {
+				_, _ = fmt.Fprintf(stdout, "%s  rule=%s  kind=%s  confidence=%s  events=%d  %s\n",
+					c.CorrelationID, c.RuleID, c.RelationshipKind, c.Confidence, len(c.SourceEventIDs), c.Explanation)
+			}
+			return 0
+
+		case "behavior":
+			behs, err := proc.Behaviors(ctx, execID)
+			if err != nil {
+				writeCLIError(stdout, stderr, asJSON, err)
+				return 1
+			}
+			if asJSON {
+				enc := json.NewEncoder(stdout)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(map[string]any{"behaviors": behs})
+				return 0
+			}
+			if len(behs) == 0 {
+				_, _ = io.WriteString(stdout, "no behavioral records found\n")
+				return 0
+			}
+			for _, b := range behs {
+				_, _ = fmt.Fprintf(stdout, "%s  rules=%v  %s\n", b.RecordID, b.RuleIDs, b.Summary)
+			}
+			return 0
+
+		case "processing-status":
+			st, err := proc.Status(ctx, execID)
+			if err != nil {
+				writeCLIError(stdout, stderr, asJSON, err)
+				return 1
+			}
+			if asJSON {
+				enc := json.NewEncoder(stdout)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(st)
+				return 0
+			}
+			_, _ = fmt.Fprintf(stdout, "execution_id: %s\nstate: %s\nsource_evidence_id: %s\nnormalized: %d\nduplicates: %d\nmalformed: %d\nsequence_gaps: %d\nclock_skew: %d\ncorrelations: %d\nbehaviors: %d\n",
+				st.ExecutionID, st.State, st.SourceEvidenceID, st.NormalizedCount, st.DuplicateCount,
+				st.MalformedCount, st.SequenceGaps, st.ClockSkewCount, st.CorrelationCount, st.BehavioralRecordCount)
+			return 0
+		}
+		return 0
+
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown telemetry subcommand %q\n%s", sub, telUsage)
 		return 2
@@ -1166,6 +1278,48 @@ func openTelemetryManager(cfgPath string, getenv func(string) string, logOut io.
 		return nil, err
 	}
 	return telemetry.NewManager(cfg, log, evStore)
+}
+
+func openTelemetryProcessor(cfgPath string, getenv func(string) string, logOut io.Writer) (*correlation.Processor, error) {
+	cfg, err := config.Load(cfgPath, getenv)
+	if err != nil {
+		return nil, err
+	}
+	log, err := logger.New(cfg.Logging, logOut)
+	if err != nil {
+		return nil, err
+	}
+	caseMgr, err := cases.NewManager(cfg.Storage.CasesDir)
+	if err != nil {
+		return nil, err
+	}
+	evStore, err := evidence.NewStore(
+		cfg.Storage.EvidenceDir,
+		cfg.Storage.TempDir,
+		cfg.Evidence.MaxEvidenceBytes,
+		cfg.Evidence.RetentionDays,
+		caseMgr,
+	)
+	if err != nil {
+		return nil, err
+	}
+	telMgr, err := telemetry.NewManager(cfg, log, evStore)
+	if err != nil {
+		return nil, err
+	}
+	sbRt, err := sandbox.NewFirecrackerRuntime(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	netCtrl, err := network.NewIsolationManager(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	execCtrl, err := execution.NewController(cfg, log, caseMgr, evStore, sbRt, netCtrl, execution.WithTelemetry(telMgr))
+	if err != nil {
+		return nil, err
+	}
+	return correlation.NewProcessor(cfg, log, evStore, execCtrl, telMgr)
 }
 
 func runExecution(

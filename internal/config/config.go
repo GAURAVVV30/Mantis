@@ -4,17 +4,18 @@ import "time"
 
 // Config holds orchestrator configuration values.
 type Config struct {
-	App       AppConfig       `yaml:"app"`
-	Server    ServerConfig    `yaml:"server"`
-	Logging   LoggingConfig   `yaml:"logging"`
-	Storage   StorageConfig   `yaml:"storage"`
-	Ingestion IngestionConfig `yaml:"ingestion"`
-	Evidence  EvidenceConfig  `yaml:"evidence"`
-	Sandbox   SandboxConfig   `yaml:"sandbox"`
-	Network   NetworkConfig   `yaml:"network"`
-	Execution ExecutionConfig `yaml:"execution"`
-	Telemetry TelemetryConfig `yaml:"telemetry"`
-	Security  SecurityConfig  `yaml:"security"`
+	App        AppConfig        `yaml:"app"`
+	Server     ServerConfig     `yaml:"server"`
+	Logging    LoggingConfig    `yaml:"logging"`
+	Storage    StorageConfig    `yaml:"storage"`
+	Ingestion  IngestionConfig  `yaml:"ingestion"`
+	Evidence   EvidenceConfig   `yaml:"evidence"`
+	Sandbox    SandboxConfig    `yaml:"sandbox"`
+	Network    NetworkConfig    `yaml:"network"`
+	Execution  ExecutionConfig  `yaml:"execution"`
+	Telemetry  TelemetryConfig  `yaml:"telemetry"`
+	Processing ProcessingConfig `yaml:"processing"`
+	Security   SecurityConfig   `yaml:"security"`
 }
 
 // AppConfig defines application identity and environment settings.
@@ -44,15 +45,16 @@ type LoggingConfig struct {
 
 // StorageConfig defines local directory paths used by the orchestrator.
 type StorageConfig struct {
-	DataDir      string `yaml:"data_dir"`
-	TempDir      string `yaml:"temp_dir"`
-	SamplesDir   string `yaml:"samples_dir"`
-	CasesDir     string `yaml:"cases_dir"`
-	EvidenceDir  string `yaml:"evidence_dir"`
-	RuntimeDir   string `yaml:"runtime_dir"`
-	NetworkDir   string `yaml:"network_dir"`
-	ExecutionDir string `yaml:"execution_dir"`
-	TelemetryDir string `yaml:"telemetry_dir"`
+	DataDir       string `yaml:"data_dir"`
+	TempDir       string `yaml:"temp_dir"`
+	SamplesDir    string `yaml:"samples_dir"`
+	CasesDir      string `yaml:"cases_dir"`
+	EvidenceDir   string `yaml:"evidence_dir"`
+	RuntimeDir    string `yaml:"runtime_dir"`
+	NetworkDir    string `yaml:"network_dir"`
+	ExecutionDir  string `yaml:"execution_dir"`
+	TelemetryDir  string `yaml:"telemetry_dir"`
+	ProcessingDir string `yaml:"processing_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -132,6 +134,18 @@ type TelemetryConfig struct {
 	EnabledSources        []string      `yaml:"enabled_sources"`
 }
 
+// ProcessingConfig defines Stage 8 telemetry normalization and correlation limits.
+type ProcessingConfig struct {
+	MaxInputBytes     int64         `yaml:"max_input_bytes"`
+	MaxEvents         int           `yaml:"max_events"`
+	MaxLineBytes      int           `yaml:"max_line_bytes"`
+	MaxDerivedRecords int           `yaml:"max_derived_records"`
+	CorrelationWindow time.Duration `yaml:"correlation_window"`
+	MaxClockSkew      time.Duration `yaml:"max_clock_skew"`
+	ProcessingTimeout time.Duration `yaml:"processing_timeout"`
+	MaxConcurrentJobs int           `yaml:"max_concurrent_jobs"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -161,15 +175,16 @@ func Default() Config {
 			AddSource: false,
 		},
 		Storage: StorageConfig{
-			DataDir:      "./data",
-			TempDir:      "./tmp",
-			SamplesDir:   "./data/samples",
-			CasesDir:     "./data/cases",
-			EvidenceDir:  "./data/evidence",
-			RuntimeDir:   "./data/runtime",
-			NetworkDir:   "./data/network",
-			ExecutionDir: "./data/executions",
-			TelemetryDir: "./data/telemetry",
+			DataDir:       "./data",
+			TempDir:       "./tmp",
+			SamplesDir:    "./data/samples",
+			CasesDir:      "./data/cases",
+			EvidenceDir:   "./data/evidence",
+			RuntimeDir:    "./data/runtime",
+			NetworkDir:    "./data/network",
+			ExecutionDir:  "./data/executions",
+			TelemetryDir:  "./data/telemetry",
+			ProcessingDir: "./data/processing",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -235,6 +250,16 @@ func Default() Config {
 			MaxConcurrentSessions: 8,
 			RequireGuestAuth:      true,
 			EnabledSources:        []string{"host_runtime", "network_boundary", "execution_lifecycle", "guest_vsock"},
+		},
+		Processing: ProcessingConfig{
+			MaxInputBytes:     64 << 20, // 64 MiB
+			MaxEvents:         50000,
+			MaxLineBytes:      65536,
+			MaxDerivedRecords: 5000,
+			CorrelationWindow: 5 * time.Second,
+			MaxClockSkew:      2 * time.Second,
+			ProcessingTimeout: 30 * time.Second,
+			MaxConcurrentJobs: 4,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

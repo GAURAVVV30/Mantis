@@ -37,6 +37,7 @@ func (c Config) Validate() error {
 	errs = append(errs, validateNetwork(c.Network, c.Server)...)
 	errs = append(errs, validateExecution(c.Execution)...)
 	errs = append(errs, validateTelemetry(c.Telemetry)...)
+	errs = append(errs, validateProcessing(c.Processing)...)
 
 	return errors.Join(errs...)
 }
@@ -127,6 +128,9 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.telemetry_dir", st.TelemetryDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.processing_dir", st.ProcessingDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -178,6 +182,12 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.TelemetryDir != "" && st.EvidenceDir != "" && filepath.Clean(st.TelemetryDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.telemetry_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.ProcessingDir != "" && st.TempDir != "" && filepath.Clean(st.ProcessingDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.processing_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.ProcessingDir != "" && st.EvidenceDir != "" && filepath.Clean(st.ProcessingDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.processing_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -423,6 +433,37 @@ func validateTelemetry(tel TelemetryConfig) []error {
 			errs = append(errs, fmt.Errorf("telemetry.enabled_sources contains duplicate source %q", src))
 		}
 		seen[norm] = struct{}{}
+	}
+
+	return errs
+}
+
+func validateProcessing(p ProcessingConfig) []error {
+	var errs []error
+
+	if p.MaxInputBytes <= 0 {
+		errs = append(errs, errors.New("processing.max_input_bytes must be greater than 0"))
+	}
+	if p.MaxEvents <= 0 {
+		errs = append(errs, errors.New("processing.max_events must be greater than 0"))
+	}
+	if p.MaxLineBytes <= 0 {
+		errs = append(errs, errors.New("processing.max_line_bytes must be greater than 0"))
+	}
+	if p.MaxDerivedRecords <= 0 {
+		errs = append(errs, errors.New("processing.max_derived_records must be greater than 0"))
+	}
+	if p.CorrelationWindow <= 0 {
+		errs = append(errs, errors.New("processing.correlation_window must be greater than 0"))
+	}
+	if p.MaxClockSkew < 0 {
+		errs = append(errs, errors.New("processing.max_clock_skew must be >= 0"))
+	}
+	if p.ProcessingTimeout <= 0 {
+		errs = append(errs, errors.New("processing.processing_timeout must be greater than 0"))
+	}
+	if p.MaxConcurrentJobs <= 0 {
+		errs = append(errs, errors.New("processing.max_concurrent_jobs must be greater than 0"))
 	}
 
 	return errs

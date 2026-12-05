@@ -101,6 +101,9 @@ func TestLoadDerivesSamplesAndCasesFromDataDir(t *testing.T) {
 	if cfg.Storage.TelemetryDir != filepath.Join("/tmp/mantis-custom-data", "telemetry") {
 		t.Errorf("TelemetryDir = %q", cfg.Storage.TelemetryDir)
 	}
+	if cfg.Storage.ProcessingDir != filepath.Join("/tmp/mantis-custom-data", "processing") {
+		t.Errorf("ProcessingDir = %q", cfg.Storage.ProcessingDir)
+	}
 	if cfg.Ingestion.MaxSampleBytes != 4096 {
 		t.Errorf("MaxSampleBytes = %d, want 4096", cfg.Ingestion.MaxSampleBytes)
 	}
@@ -300,6 +303,13 @@ func TestValidationSecurityPolicies(t *testing.T) {
 				c.Telemetry.MaxSessionBytes = 512
 			},
 			wantErr: "max_event_bytes",
+		},
+		{
+			name: "reject non-positive processing correlation_window",
+			mutate: func(c *Config) {
+				c.Processing.CorrelationWindow = 0
+			},
+			wantErr: "correlation_window",
 		},
 	}
 

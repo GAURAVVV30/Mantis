@@ -332,4 +332,12 @@ func TestCLITelemetryStatusAndSources(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout.String(), `"guest_vsock"`) {
 		t.Fatalf("telemetry sources failed (code=%d): stdout=%s stderr=%s", code, stdout.String(), stderr.String())
 	}
+
+	// Read-only processing-status on missing ID returns exit 1 without triggering processing.
+	stdout.Reset()
+	stderr.Reset()
+	code = Execute(context.Background(), []string{"telemetry", "processing-status", "--json", "exec-missing"}, &stdout, &stderr, getenv, app.DefaultBuildInfo("", "", ""))
+	if code != 1 {
+		t.Fatalf("expected exit 1 for missing processing-status, got %d", code)
+	}
 }

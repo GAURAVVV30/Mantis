@@ -31,6 +31,7 @@ storage:
   network_dir: ./data/network
   execution_dir: ./data/executions
   telemetry_dir: ./data/telemetry
+  processing_dir: ./data/processing
 
 ingestion:
   max_sample_bytes: 104857600 # 100 MiB
@@ -105,6 +106,16 @@ telemetry:
     - network_boundary
     - execution_lifecycle
     - guest_vsock
+
+processing:
+  max_input_bytes: 67108864 # 64 MiB
+  max_events: 50000
+  max_line_bytes: 65536
+  max_derived_records: 5000
+  correlation_window: 5s
+  max_clock_skew: 2s
+  processing_timeout: 30s
+  max_concurrent_jobs: 4
 
 security:
   offline_mode: true

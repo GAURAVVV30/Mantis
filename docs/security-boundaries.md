@@ -128,8 +128,19 @@ Stage 7 enforces strict separation between host-observed facts and untrusted gue
 - Malware running with guest privileges can disable, blind, or spoof the guest telemetry agent; MANTIS never treats guest telemetry as sole ground truth.
 - Host-side `host_runtime` and `network_boundary` observe lifecycle and boundary metadata only and cannot see internal guest syscalls when a guest agent is absent or disabled.
 
-## 9. Deferred Security Boundaries (Stages 8–15)
+## 9. Stage 8 Security Boundaries (Telemetry Processing & Correlation)
 
-- **Stage 8:** Deterministic event normalization, deduplication, and timeline reconstruction.
+Stage 8 preserves raw evidence immutability and prevents unsupported or cross-case inferences:
+
+| Boundary | Control in Stage 8 | Verification |
+| --- | --- | --- |
+| Input integrity & scoping | Verifies `telemetry_raw` SHA-256 before streaming; rejects events whose `CaseID` or `ExecutionID` mismatches the target execution. | `TestNormalizeStreamEdgeCases`, `TestProcessorEndToEndAndIdempotency` |
+| Malformed/unsupported resilience | Malformed JSON, oversized lines, and unsupported `schema_version` values are recorded in `ProcessingStatus.Errors` (`state="partial"`) without crashing or silently discarding failures. | `TestNormalizeStreamEdgeCases` |
+| Chronology & uncertainty honesty | Clock skew (`> max_clock_skew`), missing guest timestamps, and sequence gaps explicitly set `TimestampConfidence: low` and `OrderingUncertain: true`. | `TestNormalizeStreamEdgeCases` |
+| Explainable, factual correlation | Rules (`R001`–`R004`) distinguish `direct_evidence` from `temporal_heuristic`, avoid arbitrary numeric confidence scores, and emit factual summaries without malware/C2 verdicts. | `TestCorrelateDeterminismAndFactualSummaries` |
+| Bounded resources & idempotency | Enforces `max_input_bytes`, `max_events`, `max_line_bytes`, `max_derived_records`, and `max_concurrent_jobs`; identical `SourceSHA256` + `ConfigDigest` reuses derived artifacts. | `TestNormalizeStreamEdgeCases`, `TestProcessorEndToEndAndIdempotency` |
+
+## 10. Deferred Security Boundaries (Stages 9–15)
+
 - **Stage 9–12:** Offline threat intel verification, prompt injection defense, deterministic risk rules, XXE-safe XML generation and schema validation.
 - **Stage 14:** Dedicated adversarial validation across all boundaries.

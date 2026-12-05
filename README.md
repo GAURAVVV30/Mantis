@@ -12,7 +12,8 @@
 - **Stage 5 (Network Isolation & INetSim Integration):** Verified (mock/unit verified; live netns/INetSim test requires `CAP_NET_ADMIN` + `inetsim`)
 - **Stage 6 (Execution Controller & Detonation Lifecycle):** Verified (mock/fake-runtime verified; live VM/netns execution requires Stage 4+5 host prerequisites)
 - **Stage 7 (Telemetry & Behavioral Monitoring):** Verified (unit/UDS/Stage-6 integration verified; live in-guest eBPF agent requires Stage 4+5 host prerequisites)
-- **Stages 8–15:** Not started (strictly gated)
+- **Stage 8 (Telemetry Processing & Correlation):** Verified (deterministic normalization, correlation rules, factual behavioral records, derived evidence)
+- **Stages 9–15:** Not started (strictly gated)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 
@@ -26,6 +27,7 @@ mantis/
 │   ├── cases/            # Stage 2 forensic case registration & duplicate index
 │   ├── cli/              # CLI subcommand router
 │   ├── config/           # YAML loader, MANTIS_* env overrides & validation
+│   ├── correlation/      # Stage 8 telemetry normalization & correlation engine
 │   ├── evidence/         # Stage 3 verifiable evidence vault & custody log
 │   ├── execution/        # Stage 6 controlled detonation lifecycle controller
 │   ├── health/           # HTTP /healthz and /readyz handlers
@@ -80,6 +82,10 @@ Note: The Stage 1 specification lists `maa` command examples (`maa version`, `ma
 ./bin/mantis telemetry status --config configs/config.example.yaml
 ./bin/mantis telemetry sources --config configs/config.example.yaml
 ./bin/mantis telemetry inspect --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis telemetry process --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis telemetry correlations --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis telemetry behavior --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis telemetry processing-status --config configs/config.example.yaml <EXECUTION-ID>
 ```
 
 ### Stage 4 Host Prerequisites (Firecracker)
