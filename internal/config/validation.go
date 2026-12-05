@@ -38,6 +38,8 @@ func (c Config) Validate() error {
 	errs = append(errs, validateExecution(c.Execution)...)
 	errs = append(errs, validateTelemetry(c.Telemetry)...)
 	errs = append(errs, validateProcessing(c.Processing)...)
+	errs = append(errs, validateIntel(c.Intel, c.Security)...)
+	errs = append(errs, validateAI(c.AI)...)
 
 	return errors.Join(errs...)
 }
@@ -131,6 +133,12 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.processing_dir", st.ProcessingDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.intel_dir", st.IntelDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.ai_dir", st.AIDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -188,6 +196,18 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.ProcessingDir != "" && st.EvidenceDir != "" && filepath.Clean(st.ProcessingDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.processing_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.IntelDir != "" && st.TempDir != "" && filepath.Clean(st.IntelDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.intel_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.IntelDir != "" && st.EvidenceDir != "" && filepath.Clean(st.IntelDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.intel_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.AIDir != "" && st.TempDir != "" && filepath.Clean(st.AIDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.ai_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.AIDir != "" && st.EvidenceDir != "" && filepath.Clean(st.AIDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.ai_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -464,6 +484,90 @@ func validateProcessing(p ProcessingConfig) []error {
 	}
 	if p.MaxConcurrentJobs <= 0 {
 		errs = append(errs, errors.New("processing.max_concurrent_jobs must be greater than 0"))
+	}
+
+	return errs
+}
+
+func validateIntel(intel IntelConfig, sec SecurityConfig) []error {
+	var errs []error
+
+	if intel.MaxImportBytes <= 0 {
+		errs = append(errs, errors.New("intel.max_import_bytes must be greater than 0"))
+	}
+	if intel.MaxRecordsPerImport <= 0 {
+		errs = append(errs, errors.New("intel.max_records_per_import must be greater than 0"))
+	}
+	if intel.MaxFeedRecords <= 0 {
+		errs = append(errs, errors.New("intel.max_feed_records must be greater than 0"))
+	}
+	if intel.MaxRecordsPerImport > 0 && intel.MaxFeedRecords > 0 && intel.MaxFeedRecords < intel.MaxRecordsPerImport {
+		errs = append(errs, errors.New("intel.max_feed_records must be >= intel.max_records_per_import"))
+	}
+	if intel.MaxStringLen < 64 {
+		errs = append(errs, errors.New("intel.max_string_len must be >= 64"))
+	}
+	if sec.OfflineMode && intel.AllowOnlineFetch {
+		errs = append(errs, errors.New("intel.allow_online_fetch must be false when security.offline_mode is enabled"))
+	}
+
+	return errs
+}
+
+func validateAI(ai AIConfig) []error {
+	var errs []error
+
+	switch strings.ToLower(strings.TrimSpace(ai.Backend)) {
+	case "ollama", "llamacpp":
+	default:
+		errs = append(errs, fmt.Errorf("ai.backend %q must be one of ollama, llamacpp", ai.Backend))
+	}
+	if strings.TrimSpace(ai.Endpoint) == "" {
+		errs = append(errs, errors.New("ai.endpoint must not be empty"))
+	} else {
+		ep := strings.TrimSpace(ai.Endpoint)
+		if !strings.HasPrefix(ep, "http://") && !strings.HasPrefix(ep, "https://") {
+			errs = append(errs, fmt.Errorf("ai.endpoint %q must use http:// or https://", ai.Endpoint))
+		} else if !ai.AllowNonLoopback {
+			hostPort := strings.TrimPrefix(strings.TrimPrefix(ep, "http://"), "https://")
+			if idx := strings.IndexByte(hostPort, '/'); idx >= 0 {
+				hostPort = hostPort[:idx]
+			}
+			host := hostPort
+			if h, _, err := net.SplitHostPort(hostPort); err == nil {
+				host = h
+			}
+			if !isLoopbackHost(host) {
+				errs = append(errs, fmt.Errorf("ai.endpoint host %q must be loopback when ai.allow_non_loopback is false", host))
+			}
+		}
+	}
+	if strings.TrimSpace(ai.Model) == "" {
+		errs = append(errs, errors.New("ai.model must not be empty"))
+	}
+	if ai.Temperature < 0 || ai.Temperature > 2 {
+		errs = append(errs, errors.New("ai.temperature must be between 0 and 2"))
+	}
+	if ai.MaxContextTokens <= 0 {
+		errs = append(errs, errors.New("ai.max_context_tokens must be greater than 0"))
+	}
+	if ai.MaxPromptBytes <= 0 {
+		errs = append(errs, errors.New("ai.max_prompt_bytes must be greater than 0"))
+	}
+	if ai.MaxResponseBytes <= 0 {
+		errs = append(errs, errors.New("ai.max_response_bytes must be greater than 0"))
+	}
+	if ai.MaxRetrievedItems <= 0 {
+		errs = append(errs, errors.New("ai.max_retrieved_items must be greater than 0"))
+	}
+	if ai.MaxEvidenceItemBytes <= 0 {
+		errs = append(errs, errors.New("ai.max_evidence_item_bytes must be greater than 0"))
+	}
+	if ai.AnalysisTimeout <= 0 {
+		errs = append(errs, errors.New("ai.analysis_timeout must be greater than 0"))
+	}
+	if ai.MaxConcurrentAnalyses <= 0 {
+		errs = append(errs, errors.New("ai.max_concurrent_analyses must be greater than 0"))
 	}
 
 	return errs

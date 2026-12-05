@@ -26,7 +26,7 @@ At the initial repository inspection (`204e330`), zero Go components existed; on
 | App & Lifecycle | `internal/app/app.go`, `lifecycle.go` | Stage 1 | Tested | State machine, ordered startup, rollback, graceful shutdown, `RunDoctor` |
 | Health & Readiness | `internal/health/health.go` | Stage 1 | Tested | `/healthz` and `/readyz` HTTP endpoints with method restrictions |
 | Platform Signals | `internal/platform/signals.go` | Stage 1 | Verified | `SIGINT` / `SIGTERM` context cancellation verified via `mantis serve` |
-| Future Contracts | `internal/interfaces/contracts.go` | Stage 1 | Partially Implemented | `SampleIngestor`, `CaseManager`, `EvidenceStore`, `SandboxRuntime`, `NetworkController`, `ExecutionController`, and `TelemetryCollector` implemented; Stages 9–12 remain contracts only |
+| Future Contracts | `internal/interfaces/contracts.go` | Stage 1 | Partially Implemented | `SampleIngestor`, `CaseManager`, `EvidenceStore`, `SandboxRuntime`, `NetworkController`, `ExecutionController`, `TelemetryCollector`, `ThreatIntelProvider`, and `AIAnalyzer` implemented; Stage 12 (`ReportGenerator`) remains contract-only |
 | Sample Identification & Store | `internal/sample/` | Stage 2 | Tested | Magic-byte identification, streaming SHA-256, `0400` content-addressed storage, non-overwrite |
 | Case Management | `internal/cases/` | Stage 2 | Tested | `CASE-*` IDs, lifecycle state transitions, SHA-256 duplicate index, manifests, `interfaces.CaseManager` |
 | Sample Ingestion Service | `internal/ingest/` | Stage 2–3 | Verified | Path/symlink/regular-file validation, audit logs, Stage 3 raw evidence registration |
@@ -36,8 +36,8 @@ At the initial repository inspection (`204e330`), zero Go components existed; on
 | Execution Controller | `internal/execution/` | Stage 6–7 | Verified (mock/unit; live VM/netns host-gated) | `Controller`, 13-state lifecycle, fail-closed preconditions, safe staging, timeout/cancel/crash/reconcile recovery, telemetry hooks, `interfaces.ExecutionController` |
 | Telemetry & Behavioral Monitoring | `internal/telemetry/` | Stage 7 | Verified (unit/UDS/integration) | Bounded collector, authenticated guest UDS (`guest.sock`), host-vs-guest trust tags, loss accounting, raw & summary evidence registration, `interfaces.TelemetryCollector` |
 | Telemetry Processing & Correlation | `internal/correlation/` | Stage 8 | Verified (unit/integration) | Deterministic streaming normalization, clock-skew & gap handling, duplicate fingerprinting, `R001`–`R004` correlation rules, factual behavioral records, derived evidence registration |
-| Threat Intel & SQLite KB | — | Stage 9 | Not Implemented | Deferred to Stage 9 |
-| Local AI Analysis & RAG | — | Stage 10 | Not Implemented | Deferred to Stage 10 |
+| Threat Intel & Local KB | `internal/intel/` | Stage 9 | Verified (unit/CLI/integration) | Offline-first local KB (`schema.json` v1, atomic records & hashed index), MANTIS JSON & STIX 2.1 bounded importers, normalization, conflict & freshness tracking, Stage 8 enrichment, `interfaces.ThreatIntelProvider` |
+| Local AI Analysis & RAG | `internal/ai/` | Stage 10 | Verified (unit/CLI/fake-LLM; live Ollama host-gated) | `OllamaBackend` & `LlamaCppBackend` (loopback-only), deterministic case-scoped RAG retriever, prompt-injection delimiting, strict JSON & citation validator, `interfaces.AIAnalyzer`, derived evidence registration |
 | MITRE ATT&CK & Risk Scoring | — | Stage 11 | Not Implemented | Deferred to Stage 11 |
 | XML Forensic Report | — | Stage 12 | Not Implemented | Deferred to Stage 12 |
 | Analyst UI / API | — | Stage 13 | Not Implemented | Deferred to Stage 13 |

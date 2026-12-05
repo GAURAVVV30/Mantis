@@ -15,6 +15,8 @@ type Config struct {
 	Execution  ExecutionConfig  `yaml:"execution"`
 	Telemetry  TelemetryConfig  `yaml:"telemetry"`
 	Processing ProcessingConfig `yaml:"processing"`
+	Intel      IntelConfig      `yaml:"intel"`
+	AI         AIConfig         `yaml:"ai"`
 	Security   SecurityConfig   `yaml:"security"`
 }
 
@@ -55,6 +57,8 @@ type StorageConfig struct {
 	ExecutionDir  string `yaml:"execution_dir"`
 	TelemetryDir  string `yaml:"telemetry_dir"`
 	ProcessingDir string `yaml:"processing_dir"`
+	IntelDir      string `yaml:"intel_dir"`
+	AIDir         string `yaml:"ai_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -146,6 +150,35 @@ type ProcessingConfig struct {
 	MaxConcurrentJobs int           `yaml:"max_concurrent_jobs"`
 }
 
+// IntelConfig defines offline-first threat intelligence knowledge base limits (Stage 9).
+type IntelConfig struct {
+	MaxImportBytes         int64 `yaml:"max_import_bytes"`
+	MaxRecordsPerImport    int   `yaml:"max_records_per_import"`
+	MaxFeedRecords         int   `yaml:"max_feed_records"`
+	MaxStringLen           int   `yaml:"max_string_len"`
+	AllowOnlineFetch       bool  `yaml:"allow_online_fetch"`
+	RequireVerifiedSources bool  `yaml:"require_verified_sources"`
+}
+
+// AIConfig defines local AI inference and bounded RAG settings (Stage 10).
+type AIConfig struct {
+	Backend               string        `yaml:"backend"`
+	Endpoint              string        `yaml:"endpoint"`
+	AllowNonLoopback      bool          `yaml:"allow_non_loopback"`
+	Model                 string        `yaml:"model"`
+	ModelVersion          string        `yaml:"model_version"`
+	PromptVersion         string        `yaml:"prompt_version"`
+	RetrievalVersion      string        `yaml:"retrieval_version"`
+	Temperature           float64       `yaml:"temperature"`
+	MaxContextTokens      int           `yaml:"max_context_tokens"`
+	MaxPromptBytes        int           `yaml:"max_prompt_bytes"`
+	MaxResponseBytes      int           `yaml:"max_response_bytes"`
+	MaxRetrievedItems     int           `yaml:"max_retrieved_items"`
+	MaxEvidenceItemBytes  int           `yaml:"max_evidence_item_bytes"`
+	AnalysisTimeout       time.Duration `yaml:"analysis_timeout"`
+	MaxConcurrentAnalyses int           `yaml:"max_concurrent_analyses"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -185,6 +218,8 @@ func Default() Config {
 			ExecutionDir:  "./data/executions",
 			TelemetryDir:  "./data/telemetry",
 			ProcessingDir: "./data/processing",
+			IntelDir:      "./data/intel",
+			AIDir:         "./data/ai",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -260,6 +295,31 @@ func Default() Config {
 			MaxClockSkew:      2 * time.Second,
 			ProcessingTimeout: 30 * time.Second,
 			MaxConcurrentJobs: 4,
+		},
+		Intel: IntelConfig{
+			MaxImportBytes:         16 << 20, // 16 MiB
+			MaxRecordsPerImport:    10000,
+			MaxFeedRecords:         50000,
+			MaxStringLen:           2048,
+			AllowOnlineFetch:       false,
+			RequireVerifiedSources: false,
+		},
+		AI: AIConfig{
+			Backend:               "ollama",
+			Endpoint:              "http://127.0.0.1:11434",
+			AllowNonLoopback:      false,
+			Model:                 "llama3.1:8b",
+			ModelVersion:          "",
+			PromptVersion:         "mantis.stage10.prompt/v1",
+			RetrievalVersion:      "mantis.stage10.rag/v1",
+			Temperature:           0.0,
+			MaxContextTokens:      4096,
+			MaxPromptBytes:        24576,
+			MaxResponseBytes:      16384,
+			MaxRetrievedItems:     64,
+			MaxEvidenceItemBytes:  2048,
+			AnalysisTimeout:       60 * time.Second,
+			MaxConcurrentAnalyses: 2,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

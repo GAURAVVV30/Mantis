@@ -13,7 +13,9 @@
 - **Stage 6 (Execution Controller & Detonation Lifecycle):** Verified (mock/fake-runtime verified; live VM/netns execution requires Stage 4+5 host prerequisites)
 - **Stage 7 (Telemetry & Behavioral Monitoring):** Verified (unit/UDS/Stage-6 integration verified; live in-guest eBPF agent requires Stage 4+5 host prerequisites)
 - **Stage 8 (Telemetry Processing & Correlation):** Verified (deterministic normalization, correlation rules, factual behavioral records, derived evidence)
-- **Stages 9–15:** Not started (strictly gated)
+- **Stage 9 (Threat Intelligence & Local Knowledge Base):** Verified (offline-first local KB, MANTIS JSON & STIX 2.1 bounded importers, provenance/conflict/freshness tracking, Stage 8 enrichment)
+- **Stage 10 (Local AI Analysis & RAG):** Verified (loopback Ollama/`llama.cpp` adapter, case-scoped RAG, prompt-injection delimiting, strict JSON & citation validation; live Ollama test host-gated)
+- **Stages 11–15:** Not started (strictly gated)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 
@@ -23,6 +25,7 @@ See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](
 mantis/
 ├── cmd/mantis/           # CLI entrypoint
 ├── internal/
+│   ├── ai/               # Stage 10 local AI adapter, case-scoped RAG & citation validator
 │   ├── app/              # Application wiring & lifecycle state machine
 │   ├── cases/            # Stage 2 forensic case registration & duplicate index
 │   ├── cli/              # CLI subcommand router
@@ -32,6 +35,7 @@ mantis/
 │   ├── execution/        # Stage 6 controlled detonation lifecycle controller
 │   ├── health/           # HTTP /healthz and /readyz handlers
 │   ├── ingest/           # Stage 2 sample validation, audit logs & orchestration
+│   ├── intel/            # Stage 9 offline-first threat intel KB & Stage 8 enrichment
 │   ├── interfaces/       # Minimal module contracts (Stages 2–12)
 │   ├── logger/           # Structured log/slog logger
 │   ├── network/          # Stage 5 isolated netns/nftables & INetSim controller
@@ -86,6 +90,16 @@ Note: The Stage 1 specification lists `maa` command examples (`maa version`, `ma
 ./bin/mantis telemetry correlations --config configs/config.example.yaml <EXECUTION-ID>
 ./bin/mantis telemetry behavior --config configs/config.example.yaml <EXECUTION-ID>
 ./bin/mantis telemetry processing-status --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis intel import --config configs/config.example.yaml /path/to/feed.json
+./bin/mantis intel lookup --config configs/config.example.yaml <INDICATOR>
+./bin/mantis intel sources --config configs/config.example.yaml
+./bin/mantis intel status --config configs/config.example.yaml
+./bin/mantis intel verify --config configs/config.example.yaml
+./bin/mantis intel enrich --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis ai status --config configs/config.example.yaml
+./bin/mantis ai models --config configs/config.example.yaml
+./bin/mantis ai analyze --config configs/config.example.yaml --case <CASE-ID> [--execution <EXECUTION-ID>]
+./bin/mantis ai analysis --config configs/config.example.yaml <ANALYSIS-ID>
 ```
 
 ### Stage 4 Host Prerequisites (Firecracker)

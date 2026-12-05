@@ -58,6 +58,16 @@ Commands:
   telemetry correlations      Show correlated behavioral relationships for an execution
   telemetry behavior          Show factual behavioral records for an execution
   telemetry processing-status Show Stage 8 processing completeness and provenance status
+  intel import                Import a local threat intelligence feed (MANTIS JSON or STIX 2.1)
+  intel lookup                Query the local threat intelligence knowledge base for an IOC
+  intel sources               List imported local threat intelligence sources and provenance
+  intel status                Report local knowledge base status and freshness counts
+  intel verify                Verify integrity digests of local knowledge base records
+  intel enrich                Enrich Stage 8 observations for an execution using local intel
+  ai status                   Report local AI backend and model readiness
+  ai models                   List models available in the local AI backend
+  ai analyze                  Run evidence-grounded local AI + RAG analysis on a case or execution
+  ai analysis                 Inspect a persisted AI analysis report and citations
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -134,6 +144,10 @@ func Execute(
 		return runExecution(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "telemetry":
 		return runTelemetry(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "intel":
+		return runIntel(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "ai":
+		return runAI(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

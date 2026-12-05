@@ -183,3 +183,25 @@ Stage 8 transforms raw Stage 7 telemetry into deterministic, evidence-backed beh
   - `correlate.go`: Case/execution-scoped correlation engine (`R001_PROCESS_ANCESTRY`, `R002_PROCESS_FILE_ACTIVITY`, `R003_DNS_NETWORK_PROXIMITY`, `R004_EXECUTION_RUNTIME_LIFECYCLE`) emitting factual, non-verdict `BehavioralRecord` summaries.
   - `pipeline.go`: `Processor` verifying raw telemetry SHA-256, enforcing `max_concurrent_jobs`, supporting idempotent reprocessing via `SourceSHA256` + `ConfigDigest`, and registering `normalized_telemetry`, `telemetry_correlations`, and `behavioral_records` as `evidence.ClassDerived` artifacts in Stage 3.
 - `internal/cli/root.go`: Exposes `mantis telemetry process`, `correlations`, `behavior`, and `processing-status`.
+
+## 12. Stage 9 Threat Intelligence & Local Knowledge Base Architecture
+
+Stage 9 provides an offline-first, provenance-preserving local threat intelligence knowledge base without introducing Stage 10+ AI/RAG, MITRE ATT&CK risk scoring, or XML reporting:
+
+- `internal/intel/`:
+  - `model.go`: Defines versioned schemas (`mantis.stage9.intel/v1`, `mantis.stage9.feed/v1`, `mantis.stage9.enrichment/v1`, `KBSchemaVersion = 1`), indicator normalization (`sha256`, `domain`, `ip`, `url` without DNS), `FreshnessState` (`fresh`, `expired`, `no_expiration`, `revoked`), `ConflictSummary`, and canonical `RecordSHA256` digests.
+  - `feed.go`: Bounded, symlink/traversal-safe local feed parser (`ParseLocalFeedFile`) supporting MANTIS-native JSON (`mantis.stage9.feed/v1`) and STIX 2.1 JSON bundles (`indicator`/`identity` objects), recording rejected entries with index and reason.
+  - `store.go`: `Store` implementing `interfaces.ThreatIntelProvider` (`LookupIOC`) with atomic file-backed persistence under `storage.intel_dir`, schema migration checks, rollback-safe `ImportFile`, `Lookup`, `ListSources`, `Status`, `VerifyIntegrity`, and `EnrichObservations` / `EnrichExecution` (registering `intel_enrichment` as `evidence.ClassDerived` in Stage 3).
+- `internal/cli/intel.go` & `internal/cli/root.go`: Exposes `mantis intel import`, `lookup`, `sources`, `status`, `verify`, and `enrich`.
+
+## 13. Stage 10 Local AI Analysis & RAG Architecture
+
+Stage 10 adds an evidence-grounded, read-only local AI analysis subsystem without introducing Stage 11+ MITRE ATT&CK mapping, risk scoring, or XML reporting:
+
+- `internal/ai/`:
+  - `model.go`: Defines `ModelOutput` (`mantis.stage10.analysis/v1`), `Finding` (`observation` vs `interpretation`), `AnalysisRecord`, `StatusReport`, and `ValidateModelOutput` (`DisallowUnknownFields()`, bounded lengths, and strict citation verification against retrieved references).
+  - `backend.go`: Loopback-only `Backend` abstraction with `OllamaBackend` (`/api/tags`, `/api/chat`) and `LlamaCppBackend` (`/v1/models`, `/v1/chat/completions`) over `net/http` with redirects disabled and no cloud fallback.
+  - `retriever.go`: Deterministic, case-scoped `Retriever` over Stage 3 evidence records, Stage 6 execution jobs, Stage 8 normalized/correlated/behavioral artifacts, and Stage 9 local threat intel, enforcing `max_retrieved_items`, `max_evidence_item_bytes`, and `max_context_tokens`.
+  - `prompt.go`: `BuildPrompt` separating system rules from `<untrusted_evidence_data>`-delimited artifacts and neutralizing embedded closing tags.
+  - `analyzer.go`: `Analyzer` implementing `interfaces.AIAnalyzer` (`AnalyzeCase`) with concurrency/timeout bounds, atomic non-overwriting persistence under `storage.ai_dir`, and Stage 3 `evidence.ClassDerived` (`ai_analysis`) registration.
+- `internal/cli/ai.go` & `internal/cli/root.go`: Exposes `mantis ai status`, `models`, `analyze`, and `analysis`.

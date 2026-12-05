@@ -59,6 +59,12 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if cfg.Storage.ProcessingDir == def.Storage.ProcessingDir {
 			cfg.Storage.ProcessingDir = filepath.Join(cfg.Storage.DataDir, "processing")
 		}
+		if cfg.Storage.IntelDir == def.Storage.IntelDir {
+			cfg.Storage.IntelDir = filepath.Join(cfg.Storage.DataDir, "intel")
+		}
+		if cfg.Storage.AIDir == def.Storage.AIDir {
+			cfg.Storage.AIDir = filepath.Join(cfg.Storage.DataDir, "ai")
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -174,6 +180,12 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := strings.TrimSpace(getenv("MANTIS_PROCESSING_DIR")); v != "" {
 		cfg.Storage.ProcessingDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_INTEL_DIR")); v != "" {
+		cfg.Storage.IntelDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_AI_DIR")); v != "" {
+		cfg.Storage.AIDir = v
 	}
 
 	if err := applyInt64Env(getenv, "MANTIS_MAX_SAMPLE_BYTES", &cfg.Ingestion.MaxSampleBytes); err != nil {
@@ -340,6 +352,62 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 		return err
 	}
 	if err := applyIntEnv(getenv, "MANTIS_PROCESSING_MAX_CONCURRENT_JOBS", &cfg.Processing.MaxConcurrentJobs); err != nil {
+		return err
+	}
+
+	if err := applyInt64Env(getenv, "MANTIS_INTEL_MAX_IMPORT_BYTES", &cfg.Intel.MaxImportBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_INTEL_MAX_RECORDS_PER_IMPORT", &cfg.Intel.MaxRecordsPerImport); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_INTEL_MAX_FEED_RECORDS", &cfg.Intel.MaxFeedRecords); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_INTEL_MAX_STRING_LEN", &cfg.Intel.MaxStringLen); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_INTEL_ALLOW_ONLINE_FETCH", &cfg.Intel.AllowOnlineFetch); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_INTEL_REQUIRE_VERIFIED_SOURCES", &cfg.Intel.RequireVerifiedSources); err != nil {
+		return err
+	}
+
+	if v := strings.TrimSpace(getenv("MANTIS_AI_BACKEND")); v != "" {
+		cfg.AI.Backend = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_AI_ENDPOINT")); v != "" {
+		cfg.AI.Endpoint = v
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_AI_ALLOW_NON_LOOPBACK", &cfg.AI.AllowNonLoopback); err != nil {
+		return err
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_AI_MODEL")); v != "" {
+		cfg.AI.Model = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_AI_MODEL_VERSION")); v != "" {
+		cfg.AI.ModelVersion = v
+	}
+	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_CONTEXT_TOKENS", &cfg.AI.MaxContextTokens); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_PROMPT_BYTES", &cfg.AI.MaxPromptBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_RESPONSE_BYTES", &cfg.AI.MaxResponseBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_RETRIEVED_ITEMS", &cfg.AI.MaxRetrievedItems); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_EVIDENCE_ITEM_BYTES", &cfg.AI.MaxEvidenceItemBytes); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_AI_ANALYSIS_TIMEOUT", &cfg.AI.AnalysisTimeout); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_CONCURRENT_ANALYSES", &cfg.AI.MaxConcurrentAnalyses); err != nil {
 		return err
 	}
 

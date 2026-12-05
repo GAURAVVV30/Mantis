@@ -140,7 +140,35 @@ Stage 8 preserves raw evidence immutability and prevents unsupported or cross-ca
 | Explainable, factual correlation | Rules (`R001`–`R004`) distinguish `direct_evidence` from `temporal_heuristic`, avoid arbitrary numeric confidence scores, and emit factual summaries without malware/C2 verdicts. | `TestCorrelateDeterminismAndFactualSummaries` |
 | Bounded resources & idempotency | Enforces `max_input_bytes`, `max_events`, `max_line_bytes`, `max_derived_records`, and `max_concurrent_jobs`; identical `SourceSHA256` + `ConfigDigest` reuses derived artifacts. | `TestNormalizeStreamEdgeCases`, `TestProcessorEndToEndAndIdempotency` |
 
-## 10. Deferred Security Boundaries (Stages 9–15)
+## 10. Stage 9 Security Boundaries (Threat Intelligence & Local Knowledge Base)
 
-- **Stage 9–12:** Offline threat intel verification, prompt injection defense, deterministic risk rules, XXE-safe XML generation and schema validation.
+Stage 9 operates strictly offline-first and treats all imported threat intelligence feeds as untrusted inputs:
+
+| Boundary | Control in Stage 9 | Verification |
+| --- | --- | --- |
+| Offline-first & no implicit network calls | `intel.allow_online_fetch` defaults to `false` and is rejected if `true` when `security.offline_mode: true`; `NormalizeIndicator`, `Lookup`, `Status`, `Sources`, `VerifyIntegrity`, and `EnrichExecution` never perform DNS lookups or HTTP fetches. | `internal/config/config_test.go`, `internal/intel/intel_test.go` |
+| Bounded untrusted feed ingestion | `ParseLocalFeedFile` rejects `..` traversal, symlinks (`os.Lstat` + `O_NOFOLLOW`), non-regular files, and files exceeding `max_import_bytes`; enforces `max_records_per_import`, `max_feed_records`, and `max_string_len`, and never executes patterns (`eval` absent; strict STIX regex equality parsing). | `TestSecurityBoundsAndSchemaMigration` |
+| Provenance, conflict & freshness honesty | Records preserve `SourceID`, `SourceTrust`, `ImportSHA256`, `RecordSHA256`, and `FreshnessState` (`fresh`, `expired`, `no_expiration`, `revoked`). Conflicting sources are never collapsed (`ConflictSummary` surfaced); missing matches state "not found in local KB (absence is not proof of benignity)". | `TestImportMantisJSONAndSTIX21WithDeduplicationAndConflicts` |
+| Atomic rollback & integrity | Mid-import write failures roll back staged record/index/source files; `VerifyIntegrity` checks canonical `RecordSHA256` digests and detects out-of-band tampering; Stage 8 enrichments are stored as `ClassDerived` evidence without mutating raw evidence. | `TestImportMantisJSONAndSTIX21WithDeduplicationAndConflicts`, `TestEnrichObservationsWithEvidenceStore` |
+
+## 11. Stage 10 Security Boundaries (Local AI Analysis & RAG)
+
+Stage 10 treats the AI as a read-only analytical assistant, never an execution authority or source of truth:
+
+| Boundary | Control in Stage 10 | Verification |
+| --- | --- | --- |
+| Loopback-only local inference & no cloud fallback | `ai.endpoint` rejects non-loopback hosts unless `ai.allow_non_loopback: true`; HTTP redirects are disabled; `CheckAvailability` never triggers model downloads or cloud fallback. | `internal/config/config_test.go`, `TestOllamaAndLlamaCppBackendsHTTPContract` |
+| Case-scoped bounded RAG | `Retriever.Retrieve` enforces `CaseID` matching across Stage 3, Stage 6, Stage 8, and Stage 9 artifacts, deduplicates, sorts deterministically, and bounds `max_retrieved_items`, `max_evidence_item_bytes`, and `max_context_tokens` while recording exclusions. | `TestRetrieverCaseIsolationAndBounds` |
+| Prompt-injection defense-in-depth | System instructions are separated from evidence; retrieved artifacts are wrapped in `<untrusted_evidence_data>...</untrusted_evidence_data>` with embedded closing tags neutralized; the model has zero filesystem, shell, network, or tool access. | `TestPromptInjectionDelimitingAndValidation` |
+| Strict schema & citation validation | `ValidateModelOutput` decodes JSON with `DisallowUnknownFields()`, enforces `max_response_bytes` and field bounds, and verifies every cited `ref_id` exists in the retrieved set; invalid outputs are persisted as `StatusInvalid` and rejected. | `TestPromptInjectionDelimitingAndValidation`, `TestAnalyzerLifecycleAndFailureModes` |
+| Provenance & immutable raw evidence | Analyses are persisted atomically under `<ai_dir>/analyses/` with unique IDs (never overwriting prior runs) and registered as `evidence.ClassDerived` (`ai_analysis`) in Stage 3 without modifying raw evidence. | `TestAnalyzerLifecycleAndFailureModes`, `TestStage10RAGAndLocalAIAnalysisIntegration` |
+
+### Stage 10 Limitations & Assumptions
+
+- Local inference (Ollama / `llama.cpp`) is only offline if the local daemon itself is configured without external model pulls or remote telemetry; MANTIS never initiates model downloads.
+- LLM outputs may be non-deterministic across model versions or hardware even at `temperature: 0.0`; `AnalysisRecord.DeterministicNote` records this explicitly.
+
+## 12. Deferred Security Boundaries (Stages 11–15)
+
+- **Stages 11–12:** Deterministic risk rules, XXE-safe XML generation and schema validation.
 - **Stage 14:** Dedicated adversarial validation across all boundaries.

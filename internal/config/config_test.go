@@ -311,6 +311,36 @@ func TestValidationSecurityPolicies(t *testing.T) {
 			},
 			wantErr: "correlation_window",
 		},
+		{
+			name: "reject online intel fetch in offline mode",
+			mutate: func(c *Config) {
+				c.Security.OfflineMode = true
+				c.Intel.AllowOnlineFetch = true
+			},
+			wantErr: "allow_online_fetch",
+		},
+		{
+			name: "reject intel max_feed_records below max_records_per_import",
+			mutate: func(c *Config) {
+				c.Intel.MaxRecordsPerImport = 100
+				c.Intel.MaxFeedRecords = 50
+			},
+			wantErr: "max_feed_records",
+		},
+		{
+			name: "reject non-loopback ai endpoint by default",
+			mutate: func(c *Config) {
+				c.AI.Endpoint = "https://api.openai.com/v1"
+			},
+			wantErr: "loopback",
+		},
+		{
+			name: "reject unsupported ai backend",
+			mutate: func(c *Config) {
+				c.AI.Backend = "openai"
+			},
+			wantErr: "ai.backend",
+		},
 	}
 
 	for _, tc := range cases {

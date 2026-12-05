@@ -120,3 +120,28 @@ processing:
 security:
   offline_mode: true
   require_loopback_management: true
+
+intel:
+  max_import_bytes: 16777216
+  max_records_per_import: 10000
+  max_feed_records: 50000
+  max_string_len: 2048
+  allow_online_fetch: false
+  require_verified_sources: false
+
+ai:
+  backend: ollama
+  endpoint: http://127.0.0.1:11434
+  allow_non_loopback: false
+  model: llama3.1:8b
+  model_version: ""
+  prompt_version: mantis.stage10.prompt/v1
+  retrieval_version: mantis.stage10.rag/v1
+  temperature: 0.0
+  max_context_tokens: 4096
+  max_prompt_bytes: 24576
+  max_response_bytes: 16384
+  max_retrieved_items: 64
+  max_evidence_item_bytes: 2048
+  analysis_timeout: 60s
+  max_concurrent_analyses: 2
