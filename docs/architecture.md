@@ -216,3 +216,21 @@ Stage 11 adds deterministic, evidence-backed ATT&CK behavioral mapping and expla
 - `internal/risk/`:
   - `assessor.go`: `Assessor` implementing a documented 5-factor weighted model (`mantis.stage11.risk/v1`, `0–100` scale) with deduplicated observations, stale-intel filtering, `insufficient_evidence` guard, separate confidence assessment, reassessment history (`superseded` tracking), and Stage 3 `risk_assessment` derived evidence registration.
 - `internal/cli/attack_risk.go` & `internal/cli/root.go`: Exposes `mantis attack <status|dataset|map|mappings|techniques>` and `mantis risk <assess|show|history>`.
+
+## 15. Stage 12 XML Forensic Report Generation Architecture
+
+Stage 12 produces schema-validated, integrity-hashed XML forensic reports from Stage 2–11 artifacts without introducing Stage 13+ UI or broad hardening:
+
+- `schemas/mantis-forensic-report-v1.xsd` (and embedded `internal/report/schema/mantis-forensic-report-v1.xsd`): Versioned W3C XSD (`urn:mantis:forensic-report:v1`) defining metadata, case, sample, completeness, executions, findings, telemetry summary, threat intel, ATT&CK mappings, risk assessment, AI summary, and evidence provenance.
+- `internal/report/`:
+  - `model.go`: `ForensicReport` XML model and deterministic canonical digest procedure (`MarshalCanonicalAndDigest`, `VerifyReportDigest`).
+  - `xsd.go`: XXE/DTD-safe XML parser and pure-Go XSD validator (`ValidateXMLBytes`).
+  - `generator.go`: `Generator` implementing `interfaces.ReportGenerator` (`GenerateXML`) plus `GenerateReport`, `ListReports`, `InspectReport`, `ValidateXMLFile`, and `VerifyReport`, persisting immutable revisions under `storage.report_dir/reports/` and registering `forensic_xml_report` as `evidence.ClassDerived` in Stage 3.
+- `internal/cli/report.go` & `internal/cli/root.go`: Exposes `mantis report generate`, `list`, `inspect`, `validate`, and `verify`.
+
+## 16. Stage 13 Analyst Interface Architecture
+
+Stage 13 adds a local-only, offline-first Analyst REST API and embedded Web UI served by `mantis serve` (`internal/app/app.go`):
+
+- `internal/analyst/server.go`: Exposes `/api/v1/*` endpoints (`dashboard`, `cases`, `samples`, `executions`, `evidence`, `telemetry`, `intel`, `attack`, `risk`, `ai`, `reports`) alongside `/healthz` and `/readyz`, applying strict CSP and `nosniff` headers.
+- `internal/analyst/static/`: Embedded zero-dependency HTML5/CSS/ES2022 modules (`index.html`, `styles.css`, `api.js`, `app.js`) implementing all 11 analyst views with `textContent`-only DOM construction, skip-links, ARIA live regions, and keyboard focus management.

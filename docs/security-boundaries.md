@@ -179,7 +179,28 @@ Stage 11 enforces deterministic, evidence-backed behavioral classification and e
 | Untrusted AI proposal validation | AI-suggested ATT&CK mappings are rejected if technique ID is absent/inactive in the dataset or if any cited evidence ID is nonexistent; valid AI suggestions remain `inferred` and are never promoted to `observed`. | `TestMapperDeterministicRulesAISuggestionsAndProvenance` |
 | Explainable, non-double-counted risk | `Assessor` deduplicates underlying observations, ignores stale/revoked intel by default, caps ATT&CK corroboration, returns `insufficient_evidence` (`Score: nil`) when data is insufficient, separates `Confidence` from `RiskCategory`, and preserves superseded history. | `TestRiskAssessmentInsufficientEvidenceAndDeterminism` |
 
-## 13. Deferred Security Boundaries (Stages 12–15)
+## 13. Stage 12 Security Boundaries (XML Forensic Report Generation)
 
-- **Stage 12:** XXE-safe XML generation and schema validation.
+Stage 12 treats all XML inputs as untrusted and preserves immutable forensic provenance:
+
+| Boundary | Control in Stage 12 | Verification |
+| --- | --- | --- |
+| XXE, DTD & entity expansion defense | `ValidateXMLBytes` rejects `<!DOCTYPE` and `<!ENTITY` before decoding, sets `xml.Decoder.Entity = map[string]string{}`, enforces `maxXMLDepth` (`32`) and `report.max_report_bytes`, and performs no network/schema fetches. | `TestXMLSecurityXXEDTDAndOutputPathGuards` |
+| XSD schema & version enforcement | Embedded `mantis-forensic-report-v1.xsd` (`urn:mantis:forensic-report:v1`) rules enforce exact element sequence, required attributes, `schemaVersion == "mantis.stage12.report/v1"`, enumerations, `xs:dateTime`, and `sha256Hex` patterns. | `TestXMLGenerationXSDValidationAndDigestTamperDetection`, `TestXMLSecurityXXEDTDAndOutputPathGuards` |
+| Safe output & immutable revisions | Output paths reject `..` traversal, symlinks, and existing-file collisions; stored reports use `0440` permissions, unique `RPT-*` IDs (no silent overwrite), and Stage 3 `evidence.ClassDerived` registration. | `TestXMLSecurityXXEDTDAndOutputPathGuards`, `TestXMLGenerationXSDValidationAndDigestTamperDetection` |
+| Canonical digest vs authenticity | `ReportSHA256` is computed deterministically over canonical XML with zero-placeholder `ReportSHA256`; `VerifyReport` detects tampering, while `EvidenceProvenance.AuthenticityNote` distinguishes integrity from off-host chain-of-custody authenticity. | `TestXMLGenerationXSDValidationAndDigestTamperDetection` |
+
+## 14. Stage 13 Security Boundaries (Analyst Interface)
+
+Stage 13 exposes a local-only analyst web UI and REST API over `mantis serve` (`127.0.0.1:8080` by default):
+
+| Boundary | Control in Stage 13 | Verification |
+| --- | --- | --- |
+| Local-only deployment & auth honesty | Binds to loopback (`127.0.0.1`) by default (`security.require_loopback_management: true`); UI banner explicitly states single-analyst local mode with no multi-user auth/RBAC. | `internal/config/validation.go`, `internal/analyst/static/index.html` |
+| Strict CSP & XSS prevention | Responses enforce `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`; `app.js` uses `document.createElement` + `textContent` exclusively (zero `.innerHTML`). | `TestAnalystAPIEndpointsAndSecurityHeaders`, `TestEmbeddedStaticUIXSSSAndAccessibilityInvariants` |
+| Route & parameter validation | API handlers validate all IDs (`hasUnsafeID`), reject `..`/`/`/`\`/NUL with `400`, enforce `GET` vs `POST` method restrictions (`405`), and serve XML downloads with `Content-Disposition: attachment`. | `TestAnalystAPIEndpointsAndSecurityHeaders` |
+| Read-only sample & safe actions | Sample bytes are never served or rendered; no sandbox execution or host shell endpoints exist; report generation requires explicit confirmation and serializes concurrent writes. | `internal/analyst/server.go`, `internal/analyst/static/app.js` |
+
+## 15. Deferred Security Boundaries (Stage 14)
+
 - **Stage 14:** Dedicated adversarial validation across all boundaries.

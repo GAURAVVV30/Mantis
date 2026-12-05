@@ -355,6 +355,13 @@ func TestValidationSecurityPolicies(t *testing.T) {
 			},
 			wantErr: "risk.min_observations",
 		},
+		{
+			name: "reject non-positive report max_report_bytes",
+			mutate: func(c *Config) {
+				c.Report.MaxReportBytes = 0
+			},
+			wantErr: "report.max_report_bytes",
+		},
 	}
 
 	for _, tc := range cases {

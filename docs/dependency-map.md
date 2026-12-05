@@ -8,6 +8,7 @@ Stages 1–3 enforce a strict acyclic dependency graph with `cmd/mantis` at the 
 cmd/mantis
    └── internal/cli
           ├── internal/app
+          │      ├── internal/analyst
           │      ├── internal/config
           │      ├── internal/logger
           │      ├── internal/health
@@ -83,6 +84,17 @@ cmd/mantis
           │      ├── internal/execution
           │      ├── internal/intel
           │      └── internal/interfaces
+          ├── internal/report
+          │      ├── internal/ai
+          │      ├── internal/attack
+          │      ├── internal/cases
+          │      ├── internal/config
+          │      ├── internal/correlation
+          │      ├── internal/evidence
+          │      ├── internal/execution
+          │      ├── internal/intel
+          │      ├── internal/interfaces
+          │      └── internal/risk
           ├── internal/config
           ├── internal/logger
           └── internal/platform
@@ -107,10 +119,12 @@ cmd/mantis
 15. `internal/ai` coordinates `config`, `correlation`, `evidence`, `execution`, `intel`, `interfaces`, and the Go standard library (`net/http`, `encoding/json`, `crypto/sha256`, `os`, `sync`, `time`) for loopback-only local inference and bounded RAG.
 16. `internal/attack` coordinates `config`, `correlation`, `evidence`, `interfaces`, and the Go standard library (`crypto/sha256`, `encoding/json`, `os`, `regexp`, `syscall`, `sync`, `time`).
 17. `internal/risk` coordinates `attack`, `config`, `correlation`, `evidence`, `execution`, `intel`, `interfaces`, and the Go standard library.
-18. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
-19. `internal/app` coordinates `config`, `logger`, `health`, and lifecycle management.
-20. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, `execution`, `telemetry`, `correlation`, `intel`, `ai`, `attack`, and `risk` commands.
-21. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
+18. `internal/report` coordinates `ai`, `attack`, `cases`, `config`, `correlation`, `evidence`, `execution`, `intel`, `interfaces`, `risk`, and the Go standard library (`encoding/xml`, `embed`, `crypto/sha256`, `os`, `syscall`, `sync`, `time`).
+19. `internal/analyst` coordinates `ai`, `attack`, `cases`, `config`, `correlation`, `evidence`, `execution`, `health`, `intel`, `interfaces`, `report`, `risk`, and embeds `static/` (`index.html`, `styles.css`, `api.js`, `app.js`) via `embed.FS`.
+20. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
+21. `internal/app` coordinates `analyst`, `config`, `logger`, `health`, and lifecycle management.
+21. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, `execution`, `telemetry`, `correlation`, `intel`, `ai`, `attack`, `risk`, and `report` commands.
+22. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
 
 ## 2. External Go Dependencies
 
@@ -118,7 +132,7 @@ cmd/mantis
 | --- | --- | --- | --- |
 | `gopkg.in/yaml.v3` | YAML configuration parsing | Go stdlib lacks YAML decoding; required for `configs/config.example.yaml` with `KnownFields(true)` strict parsing | Stage 1 |
 
-No external Go dependencies were added in Stages 2–10. Stage 9 uses atomic JSON/index persistence under `storage.intel_dir`, and Stage 10 uses Go stdlib `net/http` for local Ollama / `llama.cpp` HTTP APIs without external SDKs.
+No external Go dependencies were added in Stages 2–12. Stage 12 embeds `mantis-forensic-report-v1.xsd` and performs structural/type XSD validation in pure Go without CGo (`libxml2`) or network access.
 
 ## 3. Planned Future External / System Dependencies (Not Active in Stage 1)
 

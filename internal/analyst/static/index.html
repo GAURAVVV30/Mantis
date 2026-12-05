@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MANTIS — Forensic Analyst Interface</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">MANTIS</span>
+      <span class="brand-sub">Malware Analysis &amp; Network Threat Investigation System</span>
+    </div>
+    <div class="trust-banner" role="status" aria-live="polite">
+      <span class="badge badge-info">Local-Only Loopback Mode (No Multi-User Auth)</span>
+      <span id="offline-indicator" class="badge badge-neutral">Checking mode...</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" aria-label="Primary">
+      <ul id="nav-list" class="nav-list">
+        <li><a href="#dashboard" data-route="dashboard">Dashboard</a></li>
+        <li><a href="#cases" data-route="cases">Cases &amp; Samples</a></li>
+        <li><a href="#executions" data-route="executions">Executions</a></li>
+        <li><a href="#evidence" data-route="evidence">Evidence Explorer</a></li>
+        <li><a href="#telemetry" data-route="telemetry">Telemetry &amp; Behavior</a></li>
+        <li><a href="#intel" data-route="intel">Threat Intelligence</a></li>
+        <li><a href="#attack" data-route="attack">MITRE ATT&amp;CK</a></li>
+        <li><a href="#risk" data-route="risk">Risk Assessment</a></li>
+        <li><a href="#ai" data-route="ai">AI Analysis</a></li>
+        <li><a href="#reports" data-route="reports">Forensic Reports</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <div id="status-announcer" class="sr-only" aria-live="polite"></div>
+      <div id="app-root">
+        <p class="loading">Loading MANTIS analyst workspace...</p>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

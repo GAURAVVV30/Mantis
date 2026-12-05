@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="urn:mantis:forensic-report:v1"
+           xmlns:tns="urn:mantis:forensic-report:v1"
+           elementFormDefault="qualified">
+
+  <xs:simpleType name="Sha256Hex">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9a-f]{64}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CompletenessEnum">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="complete"/>
+      <xs:enumeration value="partial"/>
+      <xs:enumeration value="incomplete"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="VerificationEnum">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="verified"/>
+      <xs:enumeration value="unverified"/>
+      <xs:enumeration value="mismatch"/>
+      <xs:enumeration value="missing"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ObservationEnum">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="observation"/>
+      <xs:enumeration value="interpretation"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="MappingClassEnum">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="observed"/>
+      <xs:enumeration value="inferred"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="EvidenceClassEnum">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="raw"/>
+      <xs:enumeration value="derived"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="ForensicReport">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Metadata" type="tns:MetadataType"/>
+        <xs:element name="Case" type="tns:CaseType"/>
+        <xs:element name="Sample" type="tns:SampleType"/>
+        <xs:element name="Completeness" type="tns:CompletenessType"/>
+        <xs:element name="Executions" type="tns:ExecutionsType" minOccurs="0"/>
+        <xs:element name="Findings" type="tns:FindingsType" minOccurs="0"/>
+        <xs:element name="TelemetrySummary" type="tns:TelemetrySummaryType"/>
+        <xs:element name="ThreatIntelligence" type="tns:ThreatIntelligenceType" minOccurs="0"/>
+        <xs:element name="AttackMappings" type="tns:AttackMappingsType" minOccurs="0"/>
+        <xs:element name="RiskAssessment" type="tns:RiskAssessmentType" minOccurs="0"/>
+        <xs:element name="AIAnalysis" type="tns:AIAnalysisType" minOccurs="0"/>
+        <xs:element name="EvidenceProvenance" type="tns:EvidenceProvenanceType"/>
+      </xs:sequence>
+      <xs:attribute name="schemaVersion" type="xs:string" use="required"/>
+      <xs:attribute name="generatorVersion" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="MetadataType">
+    <xs:sequence>
+      <xs:element name="ReportID" type="xs:string"/>
+      <xs:element name="MantisVersion" type="xs:string"/>
+      <xs:element name="GeneratedAt" type="xs:dateTime"/>
+      <xs:element name="CanonicalDigestProcedure" type="xs:string"/>
+      <xs:element name="ReportSHA256" type="tns:Sha256Hex"/>
+      <xs:element name="CompletenessStatus" type="tns:CompletenessEnum"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="CaseType">
+    <xs:sequence>
+      <xs:element name="CaseID" type="xs:string"/>
+      <xs:element name="Status" type="xs:string"/>
+      <xs:element name="CreatedAt" type="xs:dateTime"/>
+      <xs:element name="Title" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="SampleType">
+    <xs:sequence>
+      <xs:element name="EvidenceID" type="xs:string"/>
+      <xs:element name="OriginalFilename" type="xs:string"/>
+      <xs:element name="SHA256" type="tns:Sha256Hex"/>
+      <xs:element name="SizeBytes" type="xs:nonNegativeInteger"/>
+      <xs:element name="FileType" type="xs:string"/>
+      <xs:element name="AcquiredAt" type="xs:dateTime"/>
+      <xs:element name="Source" type="xs:string"/>
+      <xs:element name="VerificationStatus" type="tns:VerificationEnum"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="CompletenessType">
+    <xs:sequence>
+      <xs:element name="ExecutionCompleted" type="xs:boolean"/>
+      <xs:element name="TelemetryPartial" type="xs:boolean"/>
+      <xs:element name="AIAnalysisStatus" type="xs:string"/>
+      <xs:element name="AttackDatasetStatus" type="xs:string"/>
+      <xs:element name="RiskAssessmentStatus" type="xs:string"/>
+      <xs:element name="EvidenceIntegrityVerified" type="xs:boolean"/>
+      <xs:element name="Note" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ExecutionsType">
+    <xs:sequence>
+      <xs:element name="Execution" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="ExecutionID" type="xs:string"/>
+            <xs:element name="RuntimeBackend" type="xs:string"/>
+            <xs:element name="LifecycleState" type="xs:string"/>
+            <xs:element name="IsolationVerified" type="xs:boolean"/>
+            <xs:element name="TimedOut" type="xs:boolean"/>
+            <xs:element name="StartedAt" type="xs:dateTime" minOccurs="0"/>
+            <xs:element name="FinishedAt" type="xs:dateTime" minOccurs="0"/>
+            <xs:element name="Limitations" type="xs:string" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FindingsType">
+    <xs:sequence>
+      <xs:element name="Finding" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="FindingID" type="xs:string"/>
+            <xs:element name="Category" type="xs:string"/>
+            <xs:element name="Description" type="xs:string"/>
+            <xs:element name="ObservationOrInterpretation" type="tns:ObservationEnum"/>
+            <xs:element name="SourceSubsystem" type="xs:string"/>
+            <xs:element name="Confidence" type="xs:string"/>
+            <xs:element name="Rationale" type="xs:string"/>
+            <xs:element name="EvidenceRef" type="xs:string" maxOccurs="unbounded"/>
+            <xs:element name="Limitations" type="xs:string" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="TelemetrySummaryType">
+    <xs:sequence>
+      <xs:element name="ProcessEventsCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="FileEventsCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="NetworkEventsCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="DNSObservationsCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="CorrelationsCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="BehavioralRecordsCount" type="xs:nonNegativeInteger"/>
+      <xs:element name="CoverageNotes" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ThreatIntelligenceType">
+    <xs:sequence>
+      <xs:element name="Match" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="RecordID" type="xs:string"/>
+            <xs:element name="Indicator" type="xs:string"/>
+            <xs:element name="IndicatorType" type="xs:string"/>
+            <xs:element name="SourceID" type="xs:string"/>
+            <xs:element name="Freshness" type="xs:string"/>
+            <xs:element name="Classification" type="xs:string"/>
+            <xs:element name="ContextualNote" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AttackMappingsType">
+    <xs:sequence>
+      <xs:element name="Mapping" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="MappingID" type="xs:string"/>
+            <xs:element name="DatasetVersion" type="xs:string"/>
+            <xs:element name="TechniqueID" type="xs:string"/>
+            <xs:element name="TechniqueName" type="xs:string"/>
+            <xs:element name="Classification" type="tns:MappingClassEnum"/>
+            <xs:element name="Confidence" type="xs:string"/>
+            <xs:element name="Rationale" type="xs:string"/>
+            <xs:element name="EvidenceRef" type="xs:string" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="RiskAssessmentType">
+    <xs:sequence>
+      <xs:element name="AssessmentID" type="xs:string"/>
+      <xs:element name="ModelVersion" type="xs:string"/>
+      <xs:element name="Status" type="xs:string"/>
+      <xs:element name="RiskCategory" type="xs:string"/>
+      <xs:element name="Score" type="xs:string" minOccurs="0"/>
+      <xs:element name="Confidence" type="xs:string"/>
+      <xs:element name="Uncertainty" type="xs:string"/>
+      <xs:element name="Explanation" type="xs:string"/>
+      <xs:element name="VerdictDisclaimer" type="xs:string"/>
+      <xs:element name="AssessedAt" type="xs:dateTime"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="AIAnalysisType">
+    <xs:sequence>
+      <xs:element name="AnalysisID" type="xs:string"/>
+      <xs:element name="Backend" type="xs:string"/>
+      <xs:element name="Model" type="xs:string"/>
+      <xs:element name="PromptVersion" type="xs:string"/>
+      <xs:element name="RetrievalVersion" type="xs:string"/>
+      <xs:element name="Status" type="xs:string"/>
+      <xs:element name="Summary" type="xs:string"/>
+      <xs:element name="Uncertainty" type="xs:string" minOccurs="0"/>
+      <xs:element name="Limitations" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="EvidenceProvenanceType">
+    <xs:sequence>
+      <xs:element name="EvidenceItem" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="EvidenceID" type="xs:string"/>
+            <xs:element name="Class" type="tns:EvidenceClassEnum"/>
+            <xs:element name="Type" type="xs:string"/>
+            <xs:element name="SHA256" type="tns:Sha256Hex"/>
+            <xs:element name="VerificationStatus" type="tns:VerificationEnum"/>
+            <xs:element name="ParentEvidenceID" type="xs:string" minOccurs="0"/>
+            <xs:element name="AuthenticityNote" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+</xs:schema>

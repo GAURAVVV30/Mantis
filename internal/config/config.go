@@ -19,6 +19,7 @@ type Config struct {
 	AI         AIConfig         `yaml:"ai"`
 	Attack     AttackConfig     `yaml:"attack"`
 	Risk       RiskConfig       `yaml:"risk"`
+	Report     ReportConfig     `yaml:"report"`
 	Security   SecurityConfig   `yaml:"security"`
 }
 
@@ -63,6 +64,7 @@ type StorageConfig struct {
 	AIDir         string `yaml:"ai_dir"`
 	AttackDir     string `yaml:"attack_dir"`
 	RiskDir       string `yaml:"risk_dir"`
+	ReportDir     string `yaml:"report_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -199,6 +201,15 @@ type RiskConfig struct {
 	MaxFactorsPerScore int    `yaml:"max_factors_per_score"`
 }
 
+// ReportConfig defines Stage 12 XML forensic report generation and validation bounds.
+type ReportConfig struct {
+	SchemaVersion    string `yaml:"schema_version"`
+	GeneratorVersion string `yaml:"generator_version"`
+	MaxReportBytes   int64  `yaml:"max_report_bytes"`
+	MaxFindings      int    `yaml:"max_findings"`
+	MaxEventsSummary int    `yaml:"max_events_summary"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -242,6 +253,7 @@ func Default() Config {
 			AIDir:         "./data/ai",
 			AttackDir:     "./data/attack",
 			RiskDir:       "./data/risk",
+			ReportDir:     "./data/reports",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -354,6 +366,13 @@ func Default() Config {
 			MinObservations:    1,
 			AllowStaleIntel:    false,
 			MaxFactorsPerScore: 16,
+		},
+		Report: ReportConfig{
+			SchemaVersion:    "mantis.stage12.report/v1",
+			GeneratorVersion: "1.0.0",
+			MaxReportBytes:   16 << 20, // 16 MiB
+			MaxFindings:      256,
+			MaxEventsSummary: 500,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

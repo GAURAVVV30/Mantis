@@ -16,7 +16,9 @@
 - **Stage 9 (Threat Intelligence & Local Knowledge Base):** Verified (offline-first local KB, MANTIS JSON & STIX 2.1 bounded importers, provenance/conflict/freshness tracking, Stage 8 enrichment)
 - **Stage 10 (Local AI Analysis & RAG):** Verified (loopback Ollama/`llama.cpp` adapter, case-scoped RAG, prompt-injection delimiting, strict JSON & citation validation; live Ollama test host-gated)
 - **Stage 11 (MITRE ATT&CK Mapping & Risk Assessment):** Verified (versioned local ATT&CK dataset store, deterministic & AI-validated mapping, 5-factor explainable risk model, reassessment history)
-- **Stages 12–15:** Not started (strictly gated)
+- **Stage 12 (XML Forensic Report Generation):** Verified (`mantis-forensic-report-v1.xsd`, XXE-safe pure-Go XSD validator, canonical SHA-256 digest, immutable revisions, Stage 3 derived evidence)
+- **Stage 13 (Analyst Interface & Investigation Experience):** Verified (loopback `/api/v1/*` REST API + embedded offline ES2022 Web UI on `mantis serve`, strict CSP, `textContent`-only DOM; live browser E2E requires Node/Playwright)
+- **Stages 14–15:** Not started (strictly gated)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 
@@ -27,6 +29,7 @@ mantis/
 ├── cmd/mantis/           # CLI entrypoint
 ├── internal/
 │   ├── ai/               # Stage 10 local AI adapter, case-scoped RAG & citation validator
+│   ├── analyst/          # Stage 13 loopback REST API & embedded offline Web UI
 │   ├── app/              # Application wiring & lifecycle state machine
 │   ├── attack/           # Stage 11 versioned ATT&CK dataset store & behavioral mapper
 │   ├── cases/            # Stage 2 forensic case registration & duplicate index
@@ -42,6 +45,7 @@ mantis/
 │   ├── logger/           # Structured log/slog logger
 │   ├── network/          # Stage 5 isolated netns/nftables & INetSim controller
 │   ├── platform/         # OS signal handling
+│   ├── report/           # Stage 12 XSD-validated XML forensic report generator
 │   ├── risk/             # Stage 11 explainable risk assessment & history
 │   ├── sample/           # Stage 2 magic-byte ID & content-addressed store
 │   ├── sandbox/          # Stage 4 sandbox runtime & Firecracker adapter
@@ -111,6 +115,11 @@ Note: The Stage 1 specification lists `maa` command examples (`maa version`, `ma
 ./bin/mantis risk assess --config configs/config.example.yaml <EXECUTION-ID>
 ./bin/mantis risk show --config configs/config.example.yaml <ASSESSMENT-ID>
 ./bin/mantis risk history --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis report generate --config configs/config.example.yaml [--execution <EXECUTION-ID>] <CASE-ID>
+./bin/mantis report list --config configs/config.example.yaml [<CASE-ID>]
+./bin/mantis report inspect --config configs/config.example.yaml <REPORT-ID>
+./bin/mantis report validate --config configs/config.example.yaml /path/to/report.xml
+./bin/mantis report verify --config configs/config.example.yaml <REPORT-ID>
 ```
 
 ### Stage 4 Host Prerequisites (Firecracker)

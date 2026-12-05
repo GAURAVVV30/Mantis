@@ -157,3 +157,10 @@ risk:
   min_observations: 1
   allow_stale_intel: false
   max_factors_per_score: 16
+
+report:
+  schema_version: mantis.stage12.report/v1
+  generator_version: 1.0.0
+  max_report_bytes: 16777216
+  max_findings: 256
+  max_events_summary: 500

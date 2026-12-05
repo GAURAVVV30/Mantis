@@ -77,6 +77,11 @@ Commands:
   risk assess                 Compute explainable risk assessment for an execution
   risk show                   Show a persisted risk assessment by ID
   risk history                Show risk assessment history for an execution
+  report generate             Generate an XSD-validated XML forensic report for a case
+  report list                 List persisted XML forensic reports
+  report inspect              Inspect persisted XML report metadata
+  report validate             Validate an XML report file against the Stage 12 XSD
+  report verify               Verify XSD schema and canonical SHA-256 of a stored report
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -161,6 +166,8 @@ func Execute(
 		return runAttack(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "risk":
 		return runRisk(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "report":
+		return runReport(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

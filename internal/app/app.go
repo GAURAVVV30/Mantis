@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GAURAVVV30/Mantis/internal/analyst"
 	"github.com/GAURAVVV30/Mantis/internal/config"
 	"github.com/GAURAVVV30/Mantis/internal/health"
 	"github.com/GAURAVVV30/Mantis/internal/logger"
@@ -87,9 +88,18 @@ func New(cfg config.Config, log *slog.Logger, build BuildInfo) (*App, error) {
 		serveErrCh: make(chan error, 1),
 	}
 
+	handler := http.Handler(hm.Mux())
+	if analystSrv, err := analyst.NewServer(cfg, analyst.BuildMetadata{
+		Version:  build.Version,
+		Commit:   build.Commit,
+		Platform: build.Platform,
+	}, hm); err == nil {
+		handler = analystSrv.Handler()
+	}
+
 	a.server = &http.Server{
 		Addr:              cfg.Server.ListenAddr,
-		Handler:           hm.Mux(),
+		Handler:           handler,
 		ReadHeaderTimeout: cfg.Server.ReadHeaderTimeout,
 		ReadTimeout:       cfg.Server.ReadTimeout,
 		WriteTimeout:      cfg.Server.WriteTimeout,
@@ -128,6 +138,11 @@ func New(cfg config.Config, log *slog.Logger, build BuildInfo) (*App, error) {
 // Health returns the application's health Manager.
 func (a *App) Health() *health.Manager {
 	return a.health
+}
+
+// Handler returns the HTTP handler serving health, analyst APIs, and embedded UI.
+func (a *App) Handler() http.Handler {
+	return a.server.Handler
 }
 
 // Lifecycle returns the application's Lifecycle state machine.

@@ -71,6 +71,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if cfg.Storage.RiskDir == def.Storage.RiskDir {
 			cfg.Storage.RiskDir = filepath.Join(cfg.Storage.DataDir, "risk")
 		}
+		if cfg.Storage.ReportDir == def.Storage.ReportDir {
+			cfg.Storage.ReportDir = filepath.Join(cfg.Storage.DataDir, "reports")
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -198,6 +201,9 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := strings.TrimSpace(getenv("MANTIS_RISK_DIR")); v != "" {
 		cfg.Storage.RiskDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_REPORT_DIR")); v != "" {
+		cfg.Storage.ReportDir = v
 	}
 
 	if err := applyInt64Env(getenv, "MANTIS_MAX_SAMPLE_BYTES", &cfg.Ingestion.MaxSampleBytes); err != nil {
@@ -436,6 +442,16 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 		return err
 	}
 	if err := applyBoolEnv(getenv, "MANTIS_RISK_ALLOW_STALE_INTEL", &cfg.Risk.AllowStaleIntel); err != nil {
+		return err
+	}
+
+	if err := applyInt64Env(getenv, "MANTIS_REPORT_MAX_BYTES", &cfg.Report.MaxReportBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_REPORT_MAX_FINDINGS", &cfg.Report.MaxFindings); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_REPORT_MAX_EVENTS_SUMMARY", &cfg.Report.MaxEventsSummary); err != nil {
 		return err
 	}
 

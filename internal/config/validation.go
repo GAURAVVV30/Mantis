@@ -42,6 +42,7 @@ func (c Config) Validate() error {
 	errs = append(errs, validateAI(c.AI)...)
 	errs = append(errs, validateAttack(c.Attack)...)
 	errs = append(errs, validateRisk(c.Risk)...)
+	errs = append(errs, validateReport(c.Report)...)
 
 	return errors.Join(errs...)
 }
@@ -147,6 +148,9 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.risk_dir", st.RiskDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.report_dir", st.ReportDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -228,6 +232,12 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.RiskDir != "" && st.EvidenceDir != "" && filepath.Clean(st.RiskDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.risk_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.ReportDir != "" && st.TempDir != "" && filepath.Clean(st.ReportDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.report_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.ReportDir != "" && st.EvidenceDir != "" && filepath.Clean(st.ReportDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.report_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -617,6 +627,26 @@ func validateRisk(r RiskConfig) []error {
 	}
 	if r.MaxFactorsPerScore <= 0 {
 		errs = append(errs, errors.New("risk.max_factors_per_score must be greater than 0"))
+	}
+	return errs
+}
+
+func validateReport(rep ReportConfig) []error {
+	var errs []error
+	if strings.TrimSpace(rep.SchemaVersion) == "" {
+		errs = append(errs, errors.New("report.schema_version must not be empty"))
+	}
+	if strings.TrimSpace(rep.GeneratorVersion) == "" {
+		errs = append(errs, errors.New("report.generator_version must not be empty"))
+	}
+	if rep.MaxReportBytes <= 0 {
+		errs = append(errs, errors.New("report.max_report_bytes must be greater than 0"))
+	}
+	if rep.MaxFindings <= 0 {
+		errs = append(errs, errors.New("report.max_findings must be greater than 0"))
+	}
+	if rep.MaxEventsSummary <= 0 {
+		errs = append(errs, errors.New("report.max_events_summary must be greater than 0"))
 	}
 	return errs
 }
