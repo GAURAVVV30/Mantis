@@ -1,0 +1,81 @@
+# MANTIS Dependency Map
+
+## 1. Internal Package Dependencies (Stages 1–3)
+
+Stages 1–3 enforce a strict acyclic dependency graph with `cmd/mantis` at the top and shared primitives at the base:
+
+```text
+cmd/mantis
+   └── internal/cli
+          ├── internal/app
+          │      ├── internal/config
+          │      ├── internal/logger
+          │      ├── internal/health
+          │      └── internal/interfaces
+          ├── internal/ingest
+          │      ├── internal/config
+          │      ├── internal/logger
+          │      ├── internal/cases
+          │      │      ├── internal/interfaces
+          │      │      └── internal/sample
+          │      ├── internal/evidence
+          │      │      ├── internal/interfaces
+          │      │      └── internal/sample
+          │      ├── internal/sample
+          │      └── internal/interfaces
+          ├── internal/evidence
+          ├── internal/cases
+          ├── internal/sandbox
+          │      ├── internal/config
+          │      ├── internal/logger
+          │      └── internal/interfaces
+          ├── internal/network
+          │      ├── internal/config
+          │      ├── internal/logger
+          │      └── internal/interfaces
+          ├── internal/execution
+          │      ├── internal/cases
+          │      ├── internal/config
+          │      ├── internal/evidence
+          │      ├── internal/interfaces
+          │      ├── internal/logger
+          │      ├── internal/network
+          │      └── internal/sandbox
+          ├── internal/config
+          ├── internal/logger
+          └── internal/platform
+```
+
+### Dependency Rules
+
+1. `internal/config` depends only on the Go standard library and `gopkg.in/yaml.v3`.
+2. `internal/logger` depends only on the Go standard library (`log/slog`).
+3. `internal/platform` depends only on the Go standard library (`os`, `os/signal`, `syscall`, `context`).
+4. `internal/health` depends only on the Go standard library (`net/http`, `encoding/json`, `context`, `sync`, `time`).
+5. `internal/interfaces` depends only on the Go standard library (`context`, `io`, `time`) and defines contract boundaries for future stages.
+6. `internal/sample` depends only on the Go standard library (`crypto/sha256`, `io`, `os`, `path/filepath`, `syscall`, `sync`).
+7. `internal/cases` depends only on `internal/interfaces`, `internal/sample`, and the Go standard library.
+8. `internal/evidence` depends only on `internal/interfaces`, `internal/sample`, and the Go standard library (validating `CaseID` references via the minimal `CaseLookup` interface).
+9. `internal/sandbox` depends only on `internal/config`, `internal/logger`, `internal/interfaces`, and the Go standard library (`net`, `net/http`, `os/exec`, `syscall`, `sync`, `time`).
+10. `internal/network` depends only on `internal/config`, `internal/logger`, `internal/interfaces`, and the Go standard library (`net`, `os/exec`, `syscall`, `sync`, `time`).
+11. `internal/execution` coordinates `cases`, `evidence`, `sandbox`, `network`, `config`, `logger`, and `interfaces`.
+12. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
+13. `internal/app` coordinates `config`, `logger`, `health`, and lifecycle management.
+14. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, and `execution` commands.
+15. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
+
+## 2. External Go Dependencies
+
+| Module | Purpose | Justification | Stage Introduced |
+| --- | --- | --- | --- |
+| `gopkg.in/yaml.v3` | YAML configuration parsing | Go stdlib lacks YAML decoding; required for `configs/config.example.yaml` with `KnownFields(true)` strict parsing | Stage 1 |
+
+No external Go dependencies were added in Stages 2, 3, 4, 5, or 6.
+
+## 3. Planned Future External / System Dependencies (Not Active in Stage 1)
+
+- **Stage 4:** Firecracker microVM binary, Linux KVM (`/dev/kvm`)
+- **Stage 5:** INetSim, Linux network namespaces / TAP interfaces / host firewall (`nftables`/`iptables`)
+- **Stage 7:** `virtio-vsock` transport, guest eBPF/telemetry agent
+- **Stage 9:** SQLite driver (for local threat intelligence persistence)
+- **Stage 10:** Local Ollama or `llama.cpp` inference server

@@ -1,0 +1,19 @@
+# Build outputs
+/bin/
+/mantis
+*.exe
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Local runtime/evidence workspaces
+/data/
+/tmp/
+
+# Local environment overrides
+.env
+*.local.yaml
+
+# Editor/OS files
+.DS_Store

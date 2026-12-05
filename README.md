@@ -1,1 +1,106 @@
 # Mantis
+
+**MANTIS** (**M**alware **A**nalysis & **N**etwork **T**hreat **I**nvestigation **S**ystem) is a local-first, offline-capable malware analysis and forensic investigation platform written in Go.
+
+## Current Status
+
+- **Stage 0 (Repository Audit & Architecture Baseline):** Verified
+- **Stage 1 (Project Foundation & Go Orchestrator):** Verified
+- **Stage 2 (Sample Ingestion & Case Management):** Verified
+- **Stage 3 (Evidence Storage & Provenance):** Verified
+- **Stage 4 (Sandbox Runtime Abstraction & Firecracker Integration):** Verified (mock/unit verified; live VM test requires host `firecracker` + kernel/rootfs)
+- **Stage 5 (Network Isolation & INetSim Integration):** Verified (mock/unit verified; live netns/INetSim test requires `CAP_NET_ADMIN` + `inetsim`)
+- **Stage 6 (Execution Controller & Detonation Lifecycle):** Verified (mock/fake-runtime verified; live VM/netns execution requires Stage 4+5 host prerequisites)
+- **Stages 7–15:** Not started (strictly gated)
+
+See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
+
+## Repository Layout
+
+```text
+mantis/
+├── cmd/mantis/           # CLI entrypoint
+├── internal/
+│   ├── app/              # Application wiring & lifecycle state machine
+│   ├── cases/            # Stage 2 forensic case registration & duplicate index
+│   ├── cli/              # CLI subcommand router
+│   ├── config/           # YAML loader, MANTIS_* env overrides & validation
+│   ├── evidence/         # Stage 3 verifiable evidence vault & custody log
+│   ├── execution/        # Stage 6 controlled detonation lifecycle controller
+│   ├── health/           # HTTP /healthz and /readyz handlers
+│   ├── ingest/           # Stage 2 sample validation, audit logs & orchestration
+│   ├── interfaces/       # Minimal module contracts (Stages 2–12)
+│   ├── logger/           # Structured log/slog logger
+│   ├── network/          # Stage 5 isolated netns/nftables & INetSim controller
+│   ├── platform/         # OS signal handling
+│   ├── sample/           # Stage 2 magic-byte ID & content-addressed store
+│   └── sandbox/          # Stage 4 sandbox runtime & Firecracker adapter
+├── configs/              # Example YAML configuration
+├── docs/                 # Architecture, status, dependency & security docs
+├── scripts/              # Verification scripts
+└── tests/                # Foundation integration tests
+```
+
+## Quick Start (Stage 1)
+
+### Build
+
+```bash
+make build
+```
+
+### CLI Commands
+
+Note: The Stage 1 specification lists `maa` command examples (`maa version`, `maa config validate`, `maa doctor`, `maa serve`). In this repository, the compiled binary is `mantis`:
+
+```bash
+./bin/mantis version
+./bin/mantis config validate --config configs/config.example.yaml
+./bin/mantis doctor --config configs/config.example.yaml
+./bin/mantis serve --config configs/config.example.yaml
+./bin/mantis sample ingest --config configs/config.example.yaml /path/to/sample.bin
+./bin/mantis sample ingest --config configs/config.example.yaml --json /path/to/sample.bin
+./bin/mantis case list --config configs/config.example.yaml
+./bin/mantis case get --config configs/config.example.yaml <CASE-ID>
+./bin/mantis evidence list --config configs/config.example.yaml [--case <CASE-ID>]
+./bin/mantis evidence inspect --config configs/config.example.yaml <EVIDENCE-ID>
+./bin/mantis evidence verify --config configs/config.example.yaml (<EVIDENCE-ID> | --case <CASE-ID>)
+./bin/mantis evidence manifest --config configs/config.example.yaml <CASE-ID>
+./bin/mantis evidence finalize --config configs/config.example.yaml <EVIDENCE-ID>
+./bin/mantis sandbox check --config configs/config.example.yaml
+./bin/mantis sandbox status --config configs/config.example.yaml
+./bin/mantis network check --config configs/config.example.yaml
+./bin/mantis network status --config configs/config.example.yaml
+./bin/mantis execution start --config configs/config.example.yaml --case <CASE-ID> --evidence <EVIDENCE-ID>
+./bin/mantis execution status --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis execution cancel --config configs/config.example.yaml <EXECUTION-ID>
+./bin/mantis execution list --config configs/config.example.yaml
+```
+
+### Stage 4 Host Prerequisites (Firecracker)
+
+Live microVM execution requires a Linux host with:
+
+1. `/dev/kvm` character device with read/write access for the service user.
+2. `firecracker` binary in `PATH` (or configured via `sandbox.firecracker_bin`).
+3. `jailer` binary when `sandbox.require_jailer: true` (recommended for production).
+4. Trusted guest kernel image (`sandbox.kernel_path`) and read-only base rootfs (`sandbox.rootfs_path`).
+
+To run the optional live Firecracker VM integration test:
+
+```bash
+MANTIS_TEST_KERNEL_PATH=/path/to/vmlinux MANTIS_TEST_ROOTFS_PATH=/path/to/rootfs.ext4 go test -v ./tests -run TestStage4LiveFirecrackerMicroVMLifecycle
+```
+
+### Health & Readiness Endpoints
+
+When `mantis serve` is running (bound to `127.0.0.1:8080` by default):
+
+- `GET /healthz` — Liveness probe
+- `GET /readyz` — Readiness probe (returns `503 Service Unavailable` during startup/shutdown)
+
+### Verification
+
+```bash
+./scripts/verify.sh
+```

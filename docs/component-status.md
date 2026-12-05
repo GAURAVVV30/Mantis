@@ -1,0 +1,43 @@
+# MANTIS Component Status Matrix
+
+This matrix tracks the implementation, testing, and verification status of every MANTIS component. No component may be marked implemented or complete unless verified in code and tests.
+
+## Legend
+
+- **Implemented**: Code exists and fulfills current stage requirements.
+- **Tested**: Automated tests exist and pass for the component.
+- **Verified**: Implementation, automated tests, and runtime checks verified.
+- **Partially Implemented**: Skeleton or contract exists; full logic deferred to a later stage.
+- **Not Implemented**: Not yet built (scheduled for future stage).
+
+## Stage 0 Baseline (Before Stage 1)
+
+At the initial repository inspection (`204e330`), zero Go components existed; only `README.md` (`# Mantis`) was present.
+
+## Component Matrix (Stages 0–3)
+
+| Component | Package / Path | Target Stage | Status | Notes |
+| --- | --- | --- | --- | --- |
+| Entrypoint | `cmd/mantis/main.go` | Stage 1 | Verified | Invokes `cli.Execute` and maps exit codes |
+| CLI Router | `internal/cli/root.go` | Stage 1–3 | Verified | `version`, `config validate`, `doctor`, `serve`, `sample ingest`, `case ...`, `evidence ...` |
+| Config Model & Loader | `internal/config/config.go`, `loader.go` | Stage 1–3 | Tested | Strict YAML (`gopkg.in/yaml.v3`, `KnownFields(true)`) + `MANTIS_*` env overrides incl. Stage 2–3 settings |
+| Config Validation | `internal/config/validation.go` | Stage 1–3 | Tested | Loopback bind checks, timeout/path/level/format/sample-limit/evidence-limit validation |
+| Structured Logger | `internal/logger/logger.go` | Stage 1 | Tested | Go `log/slog` JSON/text handler with service/component attributes |
+| App & Lifecycle | `internal/app/app.go`, `lifecycle.go` | Stage 1 | Tested | State machine, ordered startup, rollback, graceful shutdown, `RunDoctor` |
+| Health & Readiness | `internal/health/health.go` | Stage 1 | Tested | `/healthz` and `/readyz` HTTP endpoints with method restrictions |
+| Platform Signals | `internal/platform/signals.go` | Stage 1 | Verified | `SIGINT` / `SIGTERM` context cancellation verified via `mantis serve` |
+| Future Contracts | `internal/interfaces/contracts.go` | Stage 1 | Partially Implemented | `SampleIngestor`, `CaseManager`, `EvidenceStore`, `SandboxRuntime`, `NetworkController`, and `ExecutionController` implemented; Stages 7–12 remain contracts only |
+| Sample Identification & Store | `internal/sample/` | Stage 2 | Tested | Magic-byte identification, streaming SHA-256, `0400` content-addressed storage, non-overwrite |
+| Case Management | `internal/cases/` | Stage 2 | Tested | `CASE-*` IDs, lifecycle state transitions, SHA-256 duplicate index, manifests, `interfaces.CaseManager` |
+| Sample Ingestion Service | `internal/ingest/` | Stage 2–3 | Verified | Path/symlink/regular-file validation, audit logs, Stage 3 raw evidence registration |
+| Evidence Storage & Provenance | `internal/evidence/` | Stage 3 | Verified | `blobs/raw` vs `blobs/derived`, `0400` sealed records, hash-chained custody log, manifests, `interfaces.EvidenceStore` |
+| Firecracker Sandbox Runtime | `internal/sandbox/` | Stage 4 | Verified (mock/unit; live VM host-gated) | `FirecrackerRuntime`, UDS API client, process supervisor, disposable rootfs overlay, prerequisite checks, `interfaces.SandboxRuntime`; live VM boot skipped when `firecracker`/assets absent |
+| Network Isolation & INetSim | `internal/network/` | Stage 5 | Verified (mock/unit; privileged netns host-gated) | `IsolationManager`, `/30` netns/TAP topology, `nftables` default-deny rules, INetSim config & supervisor, `interfaces.NetworkController`; privileged netns test skipped when `CAP_NET_ADMIN`/`inetsim` absent |
+| Execution Controller | `internal/execution/` | Stage 6 | Verified (mock/unit; live VM/netns host-gated) | `Controller`, 13-state lifecycle, fail-closed preconditions, safe staging, timeout/cancel/crash/reconcile recovery, derived summary artifact, `interfaces.ExecutionController` |
+| Telemetry & eBPF Monitoring | — | Stage 7 | Not Implemented | Deferred to Stage 7 |
+| Telemetry Normalization & Timeline | — | Stage 8 | Not Implemented | Deferred to Stage 8 |
+| Threat Intel & SQLite KB | — | Stage 9 | Not Implemented | Deferred to Stage 9 |
+| Local AI Analysis & RAG | — | Stage 10 | Not Implemented | Deferred to Stage 10 |
+| MITRE ATT&CK & Risk Scoring | — | Stage 11 | Not Implemented | Deferred to Stage 11 |
+| XML Forensic Report | — | Stage 12 | Not Implemented | Deferred to Stage 12 |
+| Analyst UI / API | — | Stage 13 | Not Implemented | Deferred to Stage 13 |

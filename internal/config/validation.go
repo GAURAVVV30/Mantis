@@ -1,0 +1,454 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const (
+	minHeaderBytes = 1024
+	maxHeaderBytes = 16 << 20 // 16 MiB
+)
+
+// Validate checks all configuration fields and enforces Stage 1 security policies.
+func (c Config) Validate() error {
+	var errs []error
+
+	if strings.TrimSpace(c.App.Name) == "" {
+		errs = append(errs, errors.New("app.name must not be empty"))
+	}
+
+	switch strings.ToLower(strings.TrimSpace(c.App.Environment)) {
+	case "development", "staging", "production", "test":
+	default:
+		errs = append(errs, fmt.Errorf("app.environment %q must be one of development, staging, production, test", c.App.Environment))
+	}
+
+	errs = append(errs, validateServer(c.Server, c.Security)...)
+	errs = append(errs, validateLogging(c.Logging)...)
+	errs = append(errs, validateStorage(c.Storage)...)
+	errs = append(errs, validateIngestion(c.Ingestion)...)
+	errs = append(errs, validateEvidence(c.Evidence)...)
+	errs = append(errs, validateSandbox(c.Sandbox)...)
+	errs = append(errs, validateNetwork(c.Network, c.Server)...)
+	errs = append(errs, validateExecution(c.Execution)...)
+	errs = append(errs, validateTelemetry(c.Telemetry)...)
+
+	return errors.Join(errs...)
+}
+
+func validateServer(s ServerConfig, sec SecurityConfig) []error {
+	var errs []error
+
+	host, portStr, err := net.SplitHostPort(strings.TrimSpace(s.ListenAddr))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("server.listen_addr %q is invalid: %w", s.ListenAddr, err))
+	} else {
+		port, portErr := strconv.Atoi(portStr)
+		if portErr != nil || port < 0 || port > 65535 {
+			errs = append(errs, fmt.Errorf("server.listen_addr port %q must be between 0 and 65535", portStr))
+		}
+		if sec.RequireLoopbackManagement && !s.AllowNonLoopback && !isLoopbackHost(host) {
+			errs = append(errs, fmt.Errorf("server.listen_addr host %q must be loopback when security.require_loopback_management is enabled", host))
+		}
+	}
+
+	if s.ReadHeaderTimeout <= 0 {
+		errs = append(errs, errors.New("server.read_header_timeout must be greater than 0"))
+	}
+	if s.ReadTimeout <= 0 {
+		errs = append(errs, errors.New("server.read_timeout must be greater than 0"))
+	}
+	if s.WriteTimeout <= 0 {
+		errs = append(errs, errors.New("server.write_timeout must be greater than 0"))
+	}
+	if s.IdleTimeout <= 0 {
+		errs = append(errs, errors.New("server.idle_timeout must be greater than 0"))
+	}
+	if s.ShutdownTimeout <= 0 {
+		errs = append(errs, errors.New("server.shutdown_timeout must be greater than 0"))
+	}
+	if s.MaxHeaderBytes < minHeaderBytes || s.MaxHeaderBytes > maxHeaderBytes {
+		errs = append(errs, fmt.Errorf("server.max_header_bytes (%d) must be between %d and %d", s.MaxHeaderBytes, minHeaderBytes, maxHeaderBytes))
+	}
+
+	return errs
+}
+
+func validateLogging(l LoggingConfig) []error {
+	var errs []error
+
+	switch strings.ToLower(strings.TrimSpace(l.Level)) {
+	case "debug", "info", "warn", "error":
+	default:
+		errs = append(errs, fmt.Errorf("logging.level %q must be one of debug, info, warn, error", l.Level))
+	}
+
+	switch strings.ToLower(strings.TrimSpace(l.Format)) {
+	case "json", "text":
+	default:
+		errs = append(errs, fmt.Errorf("logging.format %q must be one of json, text", l.Format))
+	}
+
+	return errs
+}
+
+func validateStorage(st StorageConfig) []error {
+	var errs []error
+
+	if err := validateDirPath("storage.data_dir", st.DataDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.temp_dir", st.TempDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.samples_dir", st.SamplesDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.cases_dir", st.CasesDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.evidence_dir", st.EvidenceDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.runtime_dir", st.RuntimeDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.network_dir", st.NetworkDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.execution_dir", st.ExecutionDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.telemetry_dir", st.TelemetryDir); err != nil {
+		errs = append(errs, err)
+	}
+
+	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.SamplesDir != "" && st.CasesDir != "" && filepath.Clean(st.SamplesDir) == filepath.Clean(st.CasesDir) {
+		errs = append(errs, errors.New("storage.samples_dir and storage.cases_dir must not resolve to the same path"))
+	}
+	if st.SamplesDir != "" && st.TempDir != "" && filepath.Clean(st.SamplesDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.samples_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.CasesDir != "" && st.TempDir != "" && filepath.Clean(st.CasesDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.cases_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.EvidenceDir != "" && st.TempDir != "" && filepath.Clean(st.EvidenceDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.evidence_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.EvidenceDir != "" && st.SamplesDir != "" && filepath.Clean(st.EvidenceDir) == filepath.Clean(st.SamplesDir) {
+		errs = append(errs, errors.New("storage.evidence_dir and storage.samples_dir must not resolve to the same path"))
+	}
+	if st.EvidenceDir != "" && st.CasesDir != "" && filepath.Clean(st.EvidenceDir) == filepath.Clean(st.CasesDir) {
+		errs = append(errs, errors.New("storage.evidence_dir and storage.cases_dir must not resolve to the same path"))
+	}
+	if st.RuntimeDir != "" && st.TempDir != "" && filepath.Clean(st.RuntimeDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.runtime_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.RuntimeDir != "" && st.EvidenceDir != "" && filepath.Clean(st.RuntimeDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.runtime_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.RuntimeDir != "" && st.SamplesDir != "" && filepath.Clean(st.RuntimeDir) == filepath.Clean(st.SamplesDir) {
+		errs = append(errs, errors.New("storage.runtime_dir and storage.samples_dir must not resolve to the same path"))
+	}
+	if st.NetworkDir != "" && st.TempDir != "" && filepath.Clean(st.NetworkDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.network_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.NetworkDir != "" && st.EvidenceDir != "" && filepath.Clean(st.NetworkDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.network_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.NetworkDir != "" && st.RuntimeDir != "" && filepath.Clean(st.NetworkDir) == filepath.Clean(st.RuntimeDir) {
+		errs = append(errs, errors.New("storage.network_dir and storage.runtime_dir must not resolve to the same path"))
+	}
+	if st.ExecutionDir != "" && st.TempDir != "" && filepath.Clean(st.ExecutionDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.execution_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.ExecutionDir != "" && st.EvidenceDir != "" && filepath.Clean(st.ExecutionDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.execution_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.TelemetryDir != "" && st.TempDir != "" && filepath.Clean(st.TelemetryDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.telemetry_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.TelemetryDir != "" && st.EvidenceDir != "" && filepath.Clean(st.TelemetryDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.telemetry_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+
+	return errs
+}
+
+func validateIngestion(ing IngestionConfig) []error {
+	var errs []error
+
+	if ing.MaxSampleBytes <= 0 {
+		errs = append(errs, errors.New("ingestion.max_sample_bytes must be greater than 0"))
+	}
+	if strings.TrimSpace(ing.AllowedBaseDir) != "" {
+		if err := validateDirPath("ingestion.allowed_base_dir", ing.AllowedBaseDir); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errs
+}
+
+func validateEvidence(ev EvidenceConfig) []error {
+	var errs []error
+
+	if ev.MaxEvidenceBytes <= 0 {
+		errs = append(errs, errors.New("evidence.max_evidence_bytes must be greater than 0"))
+	}
+	if ev.RetentionDays < 0 {
+		errs = append(errs, errors.New("evidence.retention_days must be greater than or equal to 0"))
+	}
+
+	return errs
+}
+
+func validateSandbox(sb SandboxConfig) []error {
+	var errs []error
+
+	if !strings.EqualFold(strings.TrimSpace(sb.Runtime), "firecracker") {
+		errs = append(errs, fmt.Errorf("sandbox.runtime %q must be 'firecracker' in Stage 4", sb.Runtime))
+	}
+	if err := validateDirPath("sandbox.firecracker_bin", sb.FirecrackerBin); err != nil {
+		errs = append(errs, err)
+	}
+	if sb.RequireJailer {
+		if err := validateDirPath("sandbox.jailer_bin", sb.JailerBin); err != nil {
+			errs = append(errs, err)
+		}
+		if sb.JailerUID <= 0 {
+			errs = append(errs, errors.New("sandbox.jailer_uid must be > 0 (non-root) when require_jailer is enabled"))
+		}
+		if sb.JailerGID <= 0 {
+			errs = append(errs, errors.New("sandbox.jailer_gid must be > 0 (non-root) when require_jailer is enabled"))
+		}
+	}
+	if strings.TrimSpace(sb.KernelPath) != "" {
+		if err := validateDirPath("sandbox.kernel_path", sb.KernelPath); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if strings.TrimSpace(sb.RootfsPath) != "" {
+		if err := validateDirPath("sandbox.rootfs_path", sb.RootfsPath); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if sb.DefaultVCPUs <= 0 {
+		errs = append(errs, errors.New("sandbox.default_vcpus must be greater than 0"))
+	}
+	if sb.MaxVCPUs < sb.DefaultVCPUs {
+		errs = append(errs, errors.New("sandbox.max_vcpus must be >= sandbox.default_vcpus"))
+	}
+	if sb.DefaultMemoryMB <= 0 {
+		errs = append(errs, errors.New("sandbox.default_memory_mb must be greater than 0"))
+	}
+	if sb.MaxMemoryMB < sb.DefaultMemoryMB {
+		errs = append(errs, errors.New("sandbox.max_memory_mb must be >= sandbox.default_memory_mb"))
+	}
+	if sb.MaxDiskMB <= 0 {
+		errs = append(errs, errors.New("sandbox.max_disk_mb must be greater than 0"))
+	}
+	if sb.StartupTimeout <= 0 {
+		errs = append(errs, errors.New("sandbox.startup_timeout must be greater than 0"))
+	}
+	if sb.ShutdownTimeout <= 0 {
+		errs = append(errs, errors.New("sandbox.shutdown_timeout must be greater than 0"))
+	}
+	if sb.APITimeout <= 0 {
+		errs = append(errs, errors.New("sandbox.api_timeout must be greater than 0"))
+	}
+
+	return errs
+}
+
+func validateNetwork(nw NetworkConfig, srv ServerConfig) []error {
+	var errs []error
+
+	if !strings.EqualFold(strings.TrimSpace(nw.FirewallBackend), "nftables") {
+		errs = append(errs, fmt.Errorf("network.firewall_backend %q must be 'nftables'", nw.FirewallBackend))
+	}
+
+	ip, ipNet, cidrErr := net.ParseCIDR(strings.TrimSpace(nw.SubnetCIDR))
+	if cidrErr != nil {
+		errs = append(errs, fmt.Errorf("network.subnet_cidr %q is invalid: %w", nw.SubnetCIDR, cidrErr))
+	} else {
+		ip4 := ip.To4()
+		ones, bits := ipNet.Mask.Size()
+		if ip4 == nil || bits != 32 {
+			errs = append(errs, fmt.Errorf("network.subnet_cidr %q must be an IPv4 CIDR", nw.SubnetCIDR))
+		} else {
+			if ones < 16 || ones > 28 {
+				errs = append(errs, fmt.Errorf("network.subnet_cidr prefix /%d must be between /16 and /28", ones))
+			}
+			if ip4.IsLoopback() || ip4.IsLinkLocalUnicast() || ip4.IsMulticast() || ip4.IsUnspecified() {
+				errs = append(errs, fmt.Errorf("network.subnet_cidr %q must not use loopback, link-local, multicast, or unspecified space", nw.SubnetCIDR))
+			}
+			if host, _, splitErr := net.SplitHostPort(strings.TrimSpace(srv.ListenAddr)); splitErr == nil {
+				if srvIP := net.ParseIP(host); srvIP != nil && ipNet.Contains(srvIP) {
+					errs = append(errs, fmt.Errorf("network.subnet_cidr %q must not overlap server.listen_addr %q", nw.SubnetCIDR, srv.ListenAddr))
+				}
+			}
+		}
+
+		simIP := net.ParseIP(strings.TrimSpace(nw.SimulationBindIP)).To4()
+		if simIP == nil {
+			errs = append(errs, fmt.Errorf("network.simulation_bind_ip %q must be a valid IPv4 address", nw.SimulationBindIP))
+		} else if !ipNet.Contains(simIP) {
+			errs = append(errs, fmt.Errorf("network.simulation_bind_ip %q must reside within network.subnet_cidr %q", nw.SimulationBindIP, nw.SubnetCIDR))
+		}
+	}
+
+	if err := validateDirPath("network.ip_binary", nw.IPBinary); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("network.nft_binary", nw.NFTBinary); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("network.inetsim_bin", nw.INetSimBin); err != nil {
+		errs = append(errs, err)
+	}
+	if strings.TrimSpace(nw.INetSimConfigPath) != "" {
+		if err := validateDirPath("network.inetsim_config_path", nw.INetSimConfigPath); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if len(nw.AllowedServices) == 0 {
+		errs = append(errs, errors.New("network.allowed_services must contain at least one simulated service"))
+	} else {
+		seen := make(map[string]struct{}, len(nw.AllowedServices))
+		for _, svc := range nw.AllowedServices {
+			norm := strings.ToLower(strings.TrimSpace(svc))
+			switch norm {
+			case "dns", "http", "https", "smtp", "ftp":
+			default:
+				errs = append(errs, fmt.Errorf("network.allowed_services contains unsupported service %q", svc))
+			}
+			if _, dup := seen[norm]; dup {
+				errs = append(errs, fmt.Errorf("network.allowed_services contains duplicate service %q", svc))
+			}
+			seen[norm] = struct{}{}
+		}
+	}
+
+	prefix := strings.TrimSpace(nw.ResourcePrefix)
+	if prefix == "" || len(prefix) > 12 {
+		errs = append(errs, errors.New("network.resource_prefix must be between 1 and 12 characters"))
+	} else {
+		for _, r := range prefix {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_') {
+				errs = append(errs, fmt.Errorf("network.resource_prefix %q must contain only lowercase alphanumeric or '_'", nw.ResourcePrefix))
+				break
+			}
+		}
+	}
+
+	if nw.StartupTimeout <= 0 {
+		errs = append(errs, errors.New("network.startup_timeout must be greater than 0"))
+	}
+	if nw.ShutdownTimeout <= 0 {
+		errs = append(errs, errors.New("network.shutdown_timeout must be greater than 0"))
+	}
+	if nw.VerifyTimeout <= 0 {
+		errs = append(errs, errors.New("network.verify_timeout must be greater than 0"))
+	}
+
+	return errs
+}
+
+func validateExecution(ex ExecutionConfig) []error {
+	var errs []error
+
+	if ex.DefaultTimeout <= 0 {
+		errs = append(errs, errors.New("execution.default_timeout must be greater than 0"))
+	}
+	if ex.MaxTimeout < ex.DefaultTimeout {
+		errs = append(errs, errors.New("execution.max_timeout must be >= execution.default_timeout"))
+	}
+	if ex.MaxStagingBytes <= 0 {
+		errs = append(errs, errors.New("execution.max_staging_bytes must be greater than 0"))
+	}
+	if ex.MaxArtifactBytes <= 0 {
+		errs = append(errs, errors.New("execution.max_artifact_bytes must be greater than 0"))
+	}
+
+	return errs
+}
+
+func validateTelemetry(tel TelemetryConfig) []error {
+	var errs []error
+
+	if tel.BufferCapacity <= 0 {
+		errs = append(errs, errors.New("telemetry.buffer_capacity must be greater than 0"))
+	}
+	if tel.MaxEventBytes <= 0 {
+		errs = append(errs, errors.New("telemetry.max_event_bytes must be greater than 0"))
+	}
+	if tel.MaxSessionBytes <= 0 {
+		errs = append(errs, errors.New("telemetry.max_session_bytes must be greater than 0"))
+	}
+	if tel.MaxEventBytes > 0 && tel.MaxSessionBytes > 0 && int64(tel.MaxEventBytes) > tel.MaxSessionBytes {
+		errs = append(errs, errors.New("telemetry.max_event_bytes must be <= telemetry.max_session_bytes"))
+	}
+	if tel.MaxEventsPerSec <= 0 {
+		errs = append(errs, errors.New("telemetry.max_events_per_sec must be greater than 0"))
+	}
+	if tel.FlushInterval <= 0 {
+		errs = append(errs, errors.New("telemetry.flush_interval must be greater than 0"))
+	}
+	if tel.ShutdownTimeout <= 0 {
+		errs = append(errs, errors.New("telemetry.shutdown_timeout must be greater than 0"))
+	}
+	if tel.MaxConcurrentSessions <= 0 {
+		errs = append(errs, errors.New("telemetry.max_concurrent_sessions must be greater than 0"))
+	}
+
+	seen := make(map[string]struct{}, len(tel.EnabledSources))
+	for _, src := range tel.EnabledSources {
+		norm := strings.ToLower(strings.TrimSpace(src))
+		switch norm {
+		case "host_runtime", "network_boundary", "execution_lifecycle", "guest_vsock":
+		default:
+			errs = append(errs, fmt.Errorf("telemetry.enabled_sources contains unsupported source %q", src))
+		}
+		if _, dup := seen[norm]; dup {
+			errs = append(errs, fmt.Errorf("telemetry.enabled_sources contains duplicate source %q", src))
+		}
+		seen[norm] = struct{}{}
+	}
+
+	return errs
+}
+
+func validateDirPath(field, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fmt.Errorf("%s must not be empty", field)
+	}
+	if strings.ContainsRune(trimmed, '\x00') {
+		return fmt.Errorf("%s contains invalid NUL byte", field)
+	}
+	normalized := strings.ReplaceAll(trimmed, "\\", "/")
+	for _, segment := range strings.Split(normalized, "/") {
+		if segment == ".." {
+			return fmt.Errorf("%s %q must not contain '..' traversal segments", field, raw)
+		}
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}

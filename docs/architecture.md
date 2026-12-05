@@ -1,0 +1,162 @@
+# MANTIS Architecture Baseline
+
+## 1. Overview
+
+**MANTIS** (**M**alware **A**nalysis & **N**etwork **T**hreat **I**nvestigation **S**ystem) is a local-first, offline-capable, single-host malware analysis and forensic investigation platform written in Go.
+
+This document records the **Stage 0 baseline audit** and the **Stage 1 foundation architecture**. Any future stage components shown in the target logical architecture are **NOT_STARTED** unless explicitly marked otherwise in [component-status.md](component-status.md).
+
+## 2. Stage 0 Repository Baseline Audit
+
+Inspected state prior to Stage 1 implementation:
+
+- **Branch:** `main` (tracking `origin/main`)
+- **HEAD commit:** `204e330` (`first commit`)
+- **Working tree:** Clean
+- **Existing files:**
+  - `README.md` (1 line: `# Mantis`)
+- **Existing Go modules / packages:** None (`go.mod` absent)
+- **Existing tests:** None
+- **Go toolchain available on host:** `go1.27.4 linux/amd64`, `gofmt`, `make`, `git`
+
+### Baseline Deviation & Discrepancy Notes
+
+1. **Empty implementation baseline:** Prior to Stage 1, no Go source code, configuration files, documentation (beyond `README.md`), or test suites existed in the repository.
+2. **CLI command naming note:** The Stage 1 specification lists `maa version`, `maa config validate`, `maa doctor`, and `maa serve`, whereas the repository directory specification defines `cmd/mantis/main.go`. To preserve the repository structure and project identity, the binary is built from `cmd/mantis` as `mantis` and implements the exact subcommands (`version`, `config validate`, `doctor`, `serve`).
+
+## 3. Target Logical Architecture (Architectural Contract)
+
+The normative multi-stage architecture for MANTIS is:
+
+```text
+                         MANTIS
+                           |
+             +-------------+-------------+
+             |                           |
+       Go Orchestrator              Analyst CLI/API
+             |
+      +------+---------------------------+
+      |                                  |
+  Case Manager                     Workflow Engine
+      |                                  |
+  Sample Ingestion                 Sandbox Manager
+      |                                  |
+  Evidence Store                   Execution Controller
+                                         |
+                              +----------+----------+
+                              |                     |
+                         Firecracker              INetSim
+                          microVM             Network Simulator
+                              |
+                    +---------+----------+
+                    |                    |
+               Malware Process      Telemetry Agent
+                    |                    |
+                    +---------+----------+
+                              |
+                      Telemetry Channel
+                       virtio-vsock
+                              |
+                    Host-side Collector
+                              |
+                  Normalization & Correlation
+                              |
+               +--------------+--------------+
+               |                             |
+         Threat Intelligence             AI Analyzer
+               |                             |
+         MITRE ATT&CK                Local LLM + RAG
+               |                             |
+               +--------------+--------------+
+                              |
+                    Evidence Correlation
+                              |
+                     Risk Assessment
+                              |
+                     Report Generator
+                              |
+                    XML Forensic Report
+```
+
+### Architectural Constraints
+
+- **Go** is the orchestration and integration layer.
+- **Firecracker** is the primary microVM runtime; **Kata Containers** is a non-default alternative only if explicitly approved.
+- **INetSim** operates inside an isolated analysis network.
+- **Local AI** (Ollama or llama.cpp) operates in the management/analysis environment with local-first, offline operation.
+- **Malware never executes on the host.**
+- **Host/guest communication** uses narrowly scoped channels (`virtio-vsock`, Unix Domain Sockets).
+- **XML forensic reports** must be schema-validated and grounded in preserved evidence.
+
+## 4. Stage 1 Foundation Architecture
+
+Stage 1 establishes only the Go application foundation without sandbox, execution, network simulation, telemetry, AI, or XML reporting implementations:
+
+- `cmd/mantis/main.go`: Thin entrypoint passing OS args and environment into `internal/cli`.
+- `internal/cli/root.go`: Subcommand router (`version`, `config validate`, `doctor`, `serve`) and global flags (`--config`, `--log-level`, `--log-format`).
+- `internal/config/`: Typed configuration model (`config.go`), YAML + environment loader (`loader.go`), and strict validation (`validation.go`).
+- `internal/logger/logger.go`: Structured `log/slog` logger factory supporting JSON and text formats and log levels.
+- `internal/app/`: Orchestrator application container (`app.go`) and explicit lifecycle state machine (`lifecycle.go`) with ordered startup and reverse-order graceful shutdown.
+- `internal/health/health.go`: HTTP health (`/healthz`) and readiness (`/readyz`) handlers backed by registered check functions.
+- `internal/platform/signals.go`: OS signal handling (`SIGINT`, `SIGTERM`) for graceful shutdown.
+- `internal/interfaces/contracts.go`: Minimal interface contracts for Stages 2–12 so future modules can bind cleanly without coupling.
+
+## 5. Stage 2 Sample Ingestion & Case Management Architecture
+
+Stage 2 implements safe sample acquisition and forensic case registration without executing samples or introducing Stage 3+ evidence/sandbox components:
+
+- `internal/sample/`:
+  - `identify.go`: Passive magic-byte header identification (up to 512 bytes) and display-only filename sanitization.
+  - `store.go`: Streaming SHA-256 hashing, temporary staging in `storage.temp_dir`, configurable byte limits (`ingestion.max_sample_bytes`), content-addressed read-only (`0400`) persistence under `<samples_dir>/<sha256[:2]>/<sha256>`, and non-overwrite duplicate preservation.
+- `internal/cases/`:
+  - `case.go`: Collision-resistant `CASE-YYYYMMDD-<hex>` IDs, explicit case lifecycle states (`registered`, `duplicate`, `queued`, `archived`, `failed`) with validated transitions, and Stage 2 ingestion manifests.
+  - `manager.go`: Thread-safe file-backed case repository (`<cases_dir>/records/<case_id>.json`) and SHA-256 duplicate index (`<cases_dir>/by-hash/<sha256>.json`), implementing `interfaces.CaseManager`.
+- `internal/ingest/ingest.go`: Orchestrates input path validation (traversal/NUL/symlink/regular-file checks, optional `allowed_base_dir` confinement, `O_NOFOLLOW`), streaming ingestion into `sample.Store`, case registration in `cases.Manager`, and structured `log/slog` audit events, implementing `interfaces.SampleIngestor`.
+- `internal/cli/root.go`: Exposes `mantis sample ingest <path>`, `mantis case list`, and `mantis case get <case-id>`.
+
+See [stage2-ingestion.md](stage2-ingestion.md) for detailed Stage 2 behavior and contracts.
+
+## 6. Stage 3 Evidence Storage & Provenance Architecture
+
+Stage 3 adds verifiable forensic evidence storage and chain-of-custody tracking independent of any future sandbox runtime:
+
+- `internal/evidence/`:
+  - `model.go`: Defines `Record` (`mantis.stage3.evidence/v1`), `Class` (`raw` vs `derived`), `Provenance`, `State` (`acquired`, `verified`, `finalized`, `corrupted`), `VerificationStatus`, `CustodyEvent`, and `Manifest` (`mantis.stage3.manifest/v1`).
+  - `store.go`: Local filesystem vault (`blobs/raw/`, `blobs/derived/`, `records/`, `custody/`) implementing `interfaces.EvidenceStore` (`Put`, `Verify`) and `evidence.Repository` (`Acquire`, `Retrieve`, `Export`, `VerifyReport`, `Finalize`, `Inspect`, `ListByCase`, `ListAll`, `Manifest`).
+  - `custody.go`: Append-only hash-chained JSONL custody log (`Sequence`, `PrevIntegrityRef`, `EventHash`) recording `acquired`, `registered`, `verified`, `retrieved`, `exported`, and `finalized` events.
+- `internal/ingest/ingest.go`: Automatically registers ingested samples as `raw` evidence (`Type: "sample"`) in `evidence.Store`, linking `CaseID` and recording initial `acquired` and `registered` custody events.
+- `internal/cli/root.go`: Exposes `mantis evidence list`, `inspect`, `verify`, `manifest`, and `finalize`.
+
+## 7. Stage 4 Sandbox Runtime & Firecracker Architecture
+
+Stage 4 implements the microVM runtime abstraction and Firecracker adapter without introducing networking (Stage 5), sample transfer/detonation (Stage 6), or telemetry (Stage 7):
+
+- `internal/sandbox/`:
+  - `model.go` & `runtime.go`: Defines `State` (`created`, `configured`, `starting`, `running`, `stopping`, `stopped`, `failed`, `destroyed`), `ValidTransition`, `ResourceLimits`, `BootAssets`, `InstanceInfo`, `PrerequisiteReport`, `RuntimeStatus`, and `sandbox.Runtime` extending `interfaces.SandboxRuntime`.
+  - `prerequisites.go`: Passive host verification for `/dev/kvm` R/W access, `firecracker` binary, optional `jailer` binary, trusted kernel/rootfs assets, and `runtime_dir` (fail-closed; never falls back to weaker isolation).
+  - `overlay.go`: Per-instance workspace `<runtime_dir>/instances/<execution_id>/` (`0700`) with `.mantis-owner.json` ownership verification, disposable writable rootfs copy (`rootfs.ext4`, `0600`) from read-only base rootfs, and Linux `sun_path` (`<= 107` bytes) socket validation.
+  - `apiclient.go`: Unix-domain-socket-only HTTP client (`net.DialContext("unix", ...)`), socket `0600`/non-symlink verification, and Firecracker REST API calls (`/machine-config`, `/boot-source`, `/drives/rootfs`, `/actions`).
+  - `process.go`: Controlled process supervision (`OSProcessRunner`) with stripped `PATH`-only environment, `Setpgid: true` process-group isolation, and `BuildFirecrackerArgs` / `BuildJailerArgs`.
+  - `firecracker.go`: `FirecrackerRuntime` implementing `Create`, `Configure`, `Start`, `Inspect`, `Stop`, `ForceStop`, `Destroy`, `CheckPrerequisites`, and `Status`, with unexpected-exit monitoring and bounded startup/shutdown timeouts.
+- `internal/cli/root.go`: Exposes `mantis sandbox check` and `mantis sandbox status`.
+
+## 8. Stage 5 Network Isolation & INetSim Architecture
+
+Stage 5 implements per-instance default-deny network isolation and supervised INetSim simulation without introducing sample execution (Stage 6) or telemetry (Stage 7):
+
+- **Topology:** Each `ExecutionID` receives a dedicated `/30` point-to-point subnet carved from `network.subnet_cidr` (`.1` simulation IP, `.2` guest IP), an isolated Linux network namespace (`<prefix>_ns_<8hex>`), a TAP interface (`mt_<8hex>`), and an ownership-marked workspace (`<network_dir>/instances/<execution_id>/.mantis-net-owner.json`).
+- **Firewall (`internal/network/firewall.go`):** Single-backend `nftables` (`inet <prefix>_iso_<8hex>`) applied inside the instance namespace via `nft -f -` without flushing global host rules. Enforces `policy drop` on `input`, `forward`, and `output`, permitting only allowlisted `AllowedServices` (`dns`, `http`, `https`, `smtp`, `ftp`) between `GuestIP` and `SimulationIP`.
+- **INetSim (`internal/network/inetsim.go`):** Generates an isolated `inetsim.conf` bound strictly to `SimulationIP` and supervises INetSim inside the instance namespace with bounded startup/shutdown timeouts.
+- **Controller (`internal/network/manager.go`):** `IsolationManager` implements `interfaces.NetworkController` (`Provision`, `VerifyIsolation`, `Teardown`) and `network.Controller` (`Inspect`, `VerifyReport`, `CheckPrerequisites`, `Status`).
+- **CLI (`internal/cli/root.go`):** Exposes `mantis network check` and `mantis network status`.
+
+## 9. Stage 6 Execution Controller & Detonation Lifecycle Architecture
+
+Stage 6 coordinates controlled execution across `cases`, `evidence`, `sandbox`, and `network` without introducing Stage 7+ telemetry, AI, or reporting:
+
+- `internal/execution/`:
+  - `model.go`: Defines the 13-state lifecycle (`CREATED` → `VALIDATING` → `PREPARING` → `ISOLATION_CHECK` → `READY` → `RUNNING` → `STOPPING` → `COLLECTING` → `CLEANING` → `COMPLETED` | `FAILED` | `CANCELLED` | `TIMED_OUT`), legal transition rules (`ValidTransition`), `Job`, `StagedArtifact`, and `AuditEvent`.
+  - `staging.go`: Safe sample staging (`StageSample`, `CleanupStaging`) that verifies source evidence SHA-256, streams immutable bytes into `<execution_dir>/jobs/<exec_id>/staging/sample.bin` (`0400`), re-verifies SHA-256, and cleans up on failure.
+  - `store.go`: Atomic job persistence (`job.json`), `.mantis-exec-owner.json` ownership markers, and append-only `audit.jsonl` event logs.
+  - `controller.go`: `Controller` implementing `interfaces.ExecutionController` (`Execute`, `Cancel`) plus `StartJob`, `RunJob`, `Wait`, `Status`, `List`, `AuditEvents`, and `Reconcile` (recovers interrupted non-terminal jobs on controller restart as `FAILED` and cleans owned resources).
+- `internal/cli/root.go`: Exposes `mantis execution start`, `status`, `cancel`, and `list`.

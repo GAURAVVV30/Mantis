@@ -1,0 +1,111 @@
+# MANTIS Configuration Example
+# Environment variables with prefix MANTIS_* override values defined here.
+
+app:
+  name: mantis
+  environment: development
+
+server:
+  # Localhost-only management binding is enforced by default.
+  listen_addr: 127.0.0.1:8080
+  allow_non_loopback: false
+  read_header_timeout: 5s
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 60s
+  shutdown_timeout: 15s
+  max_header_bytes: 1048576
+
+logging:
+  level: info   # debug | info | warn | error
+  format: json  # json | text
+  add_source: false
+
+storage:
+  data_dir: ./data
+  temp_dir: ./tmp
+  samples_dir: ./data/samples
+  cases_dir: ./data/cases
+  evidence_dir: ./data/evidence
+  runtime_dir: ./data/runtime
+  network_dir: ./data/network
+  execution_dir: ./data/executions
+  telemetry_dir: ./data/telemetry
+
+ingestion:
+  max_sample_bytes: 104857600 # 100 MiB
+  allow_empty_samples: false
+  allowed_base_dir: ""
+
+evidence:
+  max_evidence_bytes: 536870912 # 512 MiB
+  retention_days: 90
+
+sandbox:
+  runtime: firecracker
+  firecracker_bin: firecracker
+  jailer_bin: jailer
+  require_jailer: false
+  jailer_uid: 1000
+  jailer_gid: 1000
+  kernel_path: ""
+  rootfs_path: ""
+  kernel_args: "console=ttyS0 reboot=k panic=1 pci=off"
+  default_vcpus: 1
+  default_memory_mb: 256
+  max_vcpus: 4
+  max_memory_mb: 2048
+  max_disk_mb: 1024
+  startup_timeout: 15s
+  shutdown_timeout: 10s
+  api_timeout: 5s
+  disable_smt: true
+  cgroup_parent: ""
+
+network:
+  isolation_required: true
+  firewall_backend: nftables
+  subnet_cidr: 172.30.0.0/24
+  simulation_bind_ip: 172.30.0.1
+  ip_binary: ip
+  nft_binary: nft
+  inetsim_bin: inetsim
+  inetsim_config_path: ""
+  allowed_services:
+    - dns
+    - http
+    - https
+    - smtp
+    - ftp
+  startup_timeout: 15s
+  shutdown_timeout: 10s
+  verify_timeout: 5s
+  resource_prefix: mantis
+  verify_on_provision: true
+
+execution:
+  default_timeout: 60s
+  max_timeout: 300s
+  max_staging_bytes: 104857600 # 100 MiB
+  max_artifact_bytes: 67108864 # 64 MiB
+  allow_concurrent_per_case: false
+
+telemetry:
+  enabled: true
+  buffer_capacity: 1024
+  max_event_bytes: 16384
+  max_session_bytes: 33554432 # 32 MiB
+  max_events_per_sec: 500
+  flush_interval: 250ms
+  shutdown_timeout: 5s
+  max_concurrent_sessions: 8
+  require_guest_auth: true
+  enabled_sources:
+    - host_runtime
+    - network_boundary
+    - execution_lifecycle
+    - guest_vsock
+
+security:
+  offline_mode: true
+  require_loopback_management: true
