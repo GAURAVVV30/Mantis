@@ -68,6 +68,15 @@ Commands:
   ai models                   List models available in the local AI backend
   ai analyze                  Run evidence-grounded local AI + RAG analysis on a case or execution
   ai analysis                 Inspect a persisted AI analysis report and citations
+  attack status               Report local MITRE ATT&CK dataset status and version
+  attack dataset validate     Validate a local ATT&CK dataset file without importing
+  attack dataset import       Import a local versioned ATT&CK dataset file
+  attack map                  Map execution observations to local ATT&CK techniques
+  attack mappings             List persisted ATT&CK mapping sets for an execution
+  attack techniques           Show mapped ATT&CK techniques for an execution
+  risk assess                 Compute explainable risk assessment for an execution
+  risk show                   Show a persisted risk assessment by ID
+  risk history                Show risk assessment history for an execution
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -148,6 +157,10 @@ func Execute(
 		return runIntel(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "ai":
 		return runAI(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "attack":
+		return runAttack(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "risk":
+		return runRisk(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

@@ -70,6 +70,19 @@ cmd/mantis
           │      ├── internal/execution
           │      ├── internal/intel
           │      └── internal/interfaces
+          ├── internal/attack
+          │      ├── internal/config
+          │      ├── internal/correlation
+          │      ├── internal/evidence
+          │      └── internal/interfaces
+          ├── internal/risk
+          │      ├── internal/attack
+          │      ├── internal/config
+          │      ├── internal/correlation
+          │      ├── internal/evidence
+          │      ├── internal/execution
+          │      ├── internal/intel
+          │      └── internal/interfaces
           ├── internal/config
           ├── internal/logger
           └── internal/platform
@@ -92,10 +105,12 @@ cmd/mantis
 13. `internal/correlation` coordinates `config`, `evidence`, `execution`, `telemetry`, `logger`, and `interfaces`.
 14. `internal/intel` coordinates `config`, `correlation`, `evidence`, `interfaces`, and the Go standard library (`crypto/sha256`, `encoding/json`, `net`, `net/url`, `os`, `regexp`, `syscall`, `sync`, `time`) with atomic file-backed local persistence.
 15. `internal/ai` coordinates `config`, `correlation`, `evidence`, `execution`, `intel`, `interfaces`, and the Go standard library (`net/http`, `encoding/json`, `crypto/sha256`, `os`, `sync`, `time`) for loopback-only local inference and bounded RAG.
-16. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
-17. `internal/app` coordinates `config`, `logger`, `health`, and lifecycle management.
-18. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, `execution`, `telemetry`, `correlation`, `intel`, and `ai` commands.
-19. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
+16. `internal/attack` coordinates `config`, `correlation`, `evidence`, `interfaces`, and the Go standard library (`crypto/sha256`, `encoding/json`, `os`, `regexp`, `syscall`, `sync`, `time`).
+17. `internal/risk` coordinates `attack`, `config`, `correlation`, `evidence`, `execution`, `intel`, `interfaces`, and the Go standard library.
+18. `internal/ingest` coordinates `config`, `logger`, `sample`, `cases`, `evidence`, and `interfaces`.
+19. `internal/app` coordinates `config`, `logger`, `health`, and lifecycle management.
+20. `internal/cli` wires flags, config loading, logging, signal handling, `app`, `ingest`, `cases`, `evidence`, `sandbox`, `network`, `execution`, `telemetry`, `correlation`, `intel`, `ai`, `attack`, and `risk` commands.
+21. `cmd/mantis` contains minimal bootstrap code delegating to `internal/cli`.
 
 ## 2. External Go Dependencies
 

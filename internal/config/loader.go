@@ -65,6 +65,12 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if cfg.Storage.AIDir == def.Storage.AIDir {
 			cfg.Storage.AIDir = filepath.Join(cfg.Storage.DataDir, "ai")
 		}
+		if cfg.Storage.AttackDir == def.Storage.AttackDir {
+			cfg.Storage.AttackDir = filepath.Join(cfg.Storage.DataDir, "attack")
+		}
+		if cfg.Storage.RiskDir == def.Storage.RiskDir {
+			cfg.Storage.RiskDir = filepath.Join(cfg.Storage.DataDir, "risk")
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -186,6 +192,12 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := strings.TrimSpace(getenv("MANTIS_AI_DIR")); v != "" {
 		cfg.Storage.AIDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_ATTACK_DIR")); v != "" {
+		cfg.Storage.AttackDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_RISK_DIR")); v != "" {
+		cfg.Storage.RiskDir = v
 	}
 
 	if err := applyInt64Env(getenv, "MANTIS_MAX_SAMPLE_BYTES", &cfg.Ingestion.MaxSampleBytes); err != nil {
@@ -408,6 +420,22 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 		return err
 	}
 	if err := applyIntEnv(getenv, "MANTIS_AI_MAX_CONCURRENT_ANALYSES", &cfg.AI.MaxConcurrentAnalyses); err != nil {
+		return err
+	}
+
+	if err := applyInt64Env(getenv, "MANTIS_ATTACK_MAX_DATASET_BYTES", &cfg.Attack.MaxDatasetBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_ATTACK_MAX_TECHNIQUES", &cfg.Attack.MaxTechniques); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_ATTACK_ALLOW_AI_SUGGESTIONS", &cfg.Attack.AllowAISuggest); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_RISK_MIN_OBSERVATIONS", &cfg.Risk.MinObservations); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_RISK_ALLOW_STALE_INTEL", &cfg.Risk.AllowStaleIntel); err != nil {
 		return err
 	}
 

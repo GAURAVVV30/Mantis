@@ -168,7 +168,18 @@ Stage 10 treats the AI as a read-only analytical assistant, never an execution a
 - Local inference (Ollama / `llama.cpp`) is only offline if the local daemon itself is configured without external model pulls or remote telemetry; MANTIS never initiates model downloads.
 - LLM outputs may be non-deterministic across model versions or hardware even at `temperature: 0.0`; `AnalysisRecord.DeterministicNote` records this explicitly.
 
-## 12. Deferred Security Boundaries (Stages 11–15)
+## 12. Stage 11 Security Boundaries (MITRE ATT&CK Mapping & Risk Assessment)
 
-- **Stages 11–12:** Deterministic risk rules, XXE-safe XML generation and schema validation.
+Stage 11 enforces deterministic, evidence-backed behavioral classification and explainable risk scoring without fabricating ATT&CK data or malware verdicts:
+
+| Boundary | Control in Stage 11 | Verification |
+| --- | --- | --- |
+| Untrusted ATT&CK dataset import | `DatasetStore` rejects `..` traversal, symlinks (`O_NOFOLLOW`), non-regular files, oversized files (`max_dataset_bytes`), invalid IDs, duplicate IDs, and sub-techniques missing a parent technique; never auto-downloads external datasets. | `TestDatasetValidationImportAndSecurityBounds` |
+| No fabricated ATT&CK techniques | If no local dataset is imported, `ActiveDataset()` returns `ErrDatasetNotLoaded` and mapping fails safely; deterministic rules only emit techniques present and `active` in the imported dataset. | `TestDatasetValidationImportAndSecurityBounds`, `TestMapperDeterministicRulesAISuggestionsAndProvenance` |
+| Untrusted AI proposal validation | AI-suggested ATT&CK mappings are rejected if technique ID is absent/inactive in the dataset or if any cited evidence ID is nonexistent; valid AI suggestions remain `inferred` and are never promoted to `observed`. | `TestMapperDeterministicRulesAISuggestionsAndProvenance` |
+| Explainable, non-double-counted risk | `Assessor` deduplicates underlying observations, ignores stale/revoked intel by default, caps ATT&CK corroboration, returns `insufficient_evidence` (`Score: nil`) when data is insufficient, separates `Confidence` from `RiskCategory`, and preserves superseded history. | `TestRiskAssessmentInsufficientEvidenceAndDeterminism` |
+
+## 13. Deferred Security Boundaries (Stages 12–15)
+
+- **Stage 12:** XXE-safe XML generation and schema validation.
 - **Stage 14:** Dedicated adversarial validation across all boundaries.

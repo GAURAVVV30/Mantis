@@ -40,6 +40,8 @@ func (c Config) Validate() error {
 	errs = append(errs, validateProcessing(c.Processing)...)
 	errs = append(errs, validateIntel(c.Intel, c.Security)...)
 	errs = append(errs, validateAI(c.AI)...)
+	errs = append(errs, validateAttack(c.Attack)...)
+	errs = append(errs, validateRisk(c.Risk)...)
 
 	return errors.Join(errs...)
 }
@@ -139,6 +141,12 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.ai_dir", st.AIDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.attack_dir", st.AttackDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.risk_dir", st.RiskDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -208,6 +216,18 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.AIDir != "" && st.EvidenceDir != "" && filepath.Clean(st.AIDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.ai_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.AttackDir != "" && st.TempDir != "" && filepath.Clean(st.AttackDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.attack_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.AttackDir != "" && st.EvidenceDir != "" && filepath.Clean(st.AttackDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.attack_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.RiskDir != "" && st.TempDir != "" && filepath.Clean(st.RiskDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.risk_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.RiskDir != "" && st.EvidenceDir != "" && filepath.Clean(st.RiskDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.risk_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -570,6 +590,34 @@ func validateAI(ai AIConfig) []error {
 		errs = append(errs, errors.New("ai.max_concurrent_analyses must be greater than 0"))
 	}
 
+	return errs
+}
+
+func validateAttack(a AttackConfig) []error {
+	var errs []error
+	if a.MaxDatasetBytes <= 0 {
+		errs = append(errs, errors.New("attack.max_dataset_bytes must be greater than 0"))
+	}
+	if a.MaxTechniques <= 0 {
+		errs = append(errs, errors.New("attack.max_techniques must be greater than 0"))
+	}
+	if strings.TrimSpace(a.RuleVersion) == "" {
+		errs = append(errs, errors.New("attack.rule_version must not be empty"))
+	}
+	return errs
+}
+
+func validateRisk(r RiskConfig) []error {
+	var errs []error
+	if strings.TrimSpace(r.ModelVersion) == "" {
+		errs = append(errs, errors.New("risk.model_version must not be empty"))
+	}
+	if r.MinObservations <= 0 {
+		errs = append(errs, errors.New("risk.min_observations must be greater than 0"))
+	}
+	if r.MaxFactorsPerScore <= 0 {
+		errs = append(errs, errors.New("risk.max_factors_per_score must be greater than 0"))
+	}
 	return errs
 }
 

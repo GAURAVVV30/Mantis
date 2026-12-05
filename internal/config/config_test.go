@@ -341,6 +341,20 @@ func TestValidationSecurityPolicies(t *testing.T) {
 			},
 			wantErr: "ai.backend",
 		},
+		{
+			name: "reject non-positive attack max_dataset_bytes",
+			mutate: func(c *Config) {
+				c.Attack.MaxDatasetBytes = 0
+			},
+			wantErr: "attack.max_dataset_bytes",
+		},
+		{
+			name: "reject non-positive risk min_observations",
+			mutate: func(c *Config) {
+				c.Risk.MinObservations = 0
+			},
+			wantErr: "risk.min_observations",
+		},
 	}
 
 	for _, tc := range cases {

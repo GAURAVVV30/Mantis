@@ -38,6 +38,6 @@ At the initial repository inspection (`204e330`), zero Go components existed; on
 | Telemetry Processing & Correlation | `internal/correlation/` | Stage 8 | Verified (unit/integration) | Deterministic streaming normalization, clock-skew & gap handling, duplicate fingerprinting, `R001`–`R004` correlation rules, factual behavioral records, derived evidence registration |
 | Threat Intel & Local KB | `internal/intel/` | Stage 9 | Verified (unit/CLI/integration) | Offline-first local KB (`schema.json` v1, atomic records & hashed index), MANTIS JSON & STIX 2.1 bounded importers, normalization, conflict & freshness tracking, Stage 8 enrichment, `interfaces.ThreatIntelProvider` |
 | Local AI Analysis & RAG | `internal/ai/` | Stage 10 | Verified (unit/CLI/fake-LLM; live Ollama host-gated) | `OllamaBackend` & `LlamaCppBackend` (loopback-only), deterministic case-scoped RAG retriever, prompt-injection delimiting, strict JSON & citation validator, `interfaces.AIAnalyzer`, derived evidence registration |
-| MITRE ATT&CK & Risk Scoring | — | Stage 11 | Not Implemented | Deferred to Stage 11 |
+| MITRE ATT&CK & Risk Scoring | `internal/attack/`, `internal/risk/` | Stage 11 | Verified (unit/CLI/integration) | Versioned local ATT&CK dataset store, deterministic & AI-validated mapping, 5-factor explainable risk model, reassessment history, derived evidence registration |
 | XML Forensic Report | — | Stage 12 | Not Implemented | Deferred to Stage 12 |
 | Analyst UI / API | — | Stage 13 | Not Implemented | Deferred to Stage 13 |

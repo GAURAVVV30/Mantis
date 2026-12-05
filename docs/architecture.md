@@ -205,3 +205,14 @@ Stage 10 adds an evidence-grounded, read-only local AI analysis subsystem withou
   - `prompt.go`: `BuildPrompt` separating system rules from `<untrusted_evidence_data>`-delimited artifacts and neutralizing embedded closing tags.
   - `analyzer.go`: `Analyzer` implementing `interfaces.AIAnalyzer` (`AnalyzeCase`) with concurrency/timeout bounds, atomic non-overwriting persistence under `storage.ai_dir`, and Stage 3 `evidence.ClassDerived` (`ai_analysis`) registration.
 - `internal/cli/ai.go` & `internal/cli/root.go`: Exposes `mantis ai status`, `models`, `analyze`, and `analysis`.
+
+## 14. Stage 11 MITRE ATT&CK Mapping & Risk Assessment Architecture
+
+Stage 11 adds deterministic, evidence-backed ATT&CK behavioral mapping and explainable risk scoring without introducing Stage 12+ XML reporting or frontend UI:
+
+- `internal/attack/`:
+  - `dataset.go`: `DatasetStore` managing versioned local ATT&CK datasets (`mantis.stage11.attack-dataset/v1` and STIX 2.1 `attack-pattern` bundles) with SHA-256 hashing, sub-technique parent validation, and `active`/`deprecated`/`revoked` status preservation.
+  - `mapper.go`: `Mapper` evaluating Stage 8 observations and optional validated AI proposals against the active local dataset, preserving `observed` vs `inferred` classifications, confidence semantics, and registering `attack_mapping` as `evidence.ClassDerived` in Stage 3.
+- `internal/risk/`:
+  - `assessor.go`: `Assessor` implementing a documented 5-factor weighted model (`mantis.stage11.risk/v1`, `0–100` scale) with deduplicated observations, stale-intel filtering, `insufficient_evidence` guard, separate confidence assessment, reassessment history (`superseded` tracking), and Stage 3 `risk_assessment` derived evidence registration.
+- `internal/cli/attack_risk.go` & `internal/cli/root.go`: Exposes `mantis attack <status|dataset|map|mappings|techniques>` and `mantis risk <assess|show|history>`.

@@ -17,6 +17,8 @@ type Config struct {
 	Processing ProcessingConfig `yaml:"processing"`
 	Intel      IntelConfig      `yaml:"intel"`
 	AI         AIConfig         `yaml:"ai"`
+	Attack     AttackConfig     `yaml:"attack"`
+	Risk       RiskConfig       `yaml:"risk"`
 	Security   SecurityConfig   `yaml:"security"`
 }
 
@@ -59,6 +61,8 @@ type StorageConfig struct {
 	ProcessingDir string `yaml:"processing_dir"`
 	IntelDir      string `yaml:"intel_dir"`
 	AIDir         string `yaml:"ai_dir"`
+	AttackDir     string `yaml:"attack_dir"`
+	RiskDir       string `yaml:"risk_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -179,6 +183,22 @@ type AIConfig struct {
 	MaxConcurrentAnalyses int           `yaml:"max_concurrent_analyses"`
 }
 
+// AttackConfig defines Stage 11 local MITRE ATT&CK dataset and mapping bounds.
+type AttackConfig struct {
+	MaxDatasetBytes int64  `yaml:"max_dataset_bytes"`
+	MaxTechniques   int    `yaml:"max_techniques"`
+	RuleVersion     string `yaml:"rule_version"`
+	AllowAISuggest  bool   `yaml:"allow_ai_suggestions"`
+}
+
+// RiskConfig defines Stage 11 explainable risk assessment model settings.
+type RiskConfig struct {
+	ModelVersion       string `yaml:"model_version"`
+	MinObservations    int    `yaml:"min_observations"`
+	AllowStaleIntel    bool   `yaml:"allow_stale_intel"`
+	MaxFactorsPerScore int    `yaml:"max_factors_per_score"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -220,6 +240,8 @@ func Default() Config {
 			ProcessingDir: "./data/processing",
 			IntelDir:      "./data/intel",
 			AIDir:         "./data/ai",
+			AttackDir:     "./data/attack",
+			RiskDir:       "./data/risk",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -320,6 +342,18 @@ func Default() Config {
 			MaxEvidenceItemBytes:  2048,
 			AnalysisTimeout:       60 * time.Second,
 			MaxConcurrentAnalyses: 2,
+		},
+		Attack: AttackConfig{
+			MaxDatasetBytes: 32 << 20, // 32 MiB
+			MaxTechniques:   10000,
+			RuleVersion:     "mantis.stage11.rules/v1",
+			AllowAISuggest:  true,
+		},
+		Risk: RiskConfig{
+			ModelVersion:       "mantis.stage11.risk/v1",
+			MinObservations:    1,
+			AllowStaleIntel:    false,
+			MaxFactorsPerScore: 16,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

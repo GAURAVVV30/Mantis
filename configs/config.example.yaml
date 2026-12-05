@@ -145,3 +145,15 @@ ai:
   max_evidence_item_bytes: 2048
   analysis_timeout: 60s
   max_concurrent_analyses: 2
+
+attack:
+  max_dataset_bytes: 33554432
+  max_techniques: 10000
+  rule_version: mantis.stage11.rules/v1
+  allow_ai_suggestions: true
+
+risk:
+  model_version: mantis.stage11.risk/v1
+  min_observations: 1
+  allow_stale_intel: false
+  max_factors_per_score: 16
