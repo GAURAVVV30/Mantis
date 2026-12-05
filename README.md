@@ -19,7 +19,7 @@
 - **Stage 12 (XML Forensic Report Generation):** Verified (`mantis-forensic-report-v1.xsd`, XXE-safe pure-Go XSD validator, canonical SHA-256 digest, immutable revisions, Stage 3 derived evidence)
 - **Stage 13 (Analyst Interface & Investigation Experience):** Verified (loopback `/api/v1/*` REST API + embedded offline ES2022 Web UI on `mantis serve`, strict CSP, `textContent`-only DOM; live browser E2E requires Node/Playwright)
 - **Stage 14 (Security Hardening & Adversarial Validation):** Verified (Stages 0–13 security audit, `F-14-001`–`F-14-004` remediations, adversarial regression suite; privileged KVM/netns/Ollama/browser E2E host-gated)
-- **Stage 15:** Not started (strictly gated)
+- **Stage 15 (End-to-End Integration & Release):** Verified (full E2E & degradation tests, reproducible `make release` with `SHA256SUMS` & `sbom-modules.json`, [docs/release-notes.md](docs/release-notes.md); `RELEASE_READY_FOR_REVIEW`)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 

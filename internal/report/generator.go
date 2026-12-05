@@ -409,14 +409,22 @@ func (g *Generator) GenerateReport(ctx context.Context, req GenerateRequest) (*R
 							if len(refs) == 0 {
 								refs = append(refs, string(primarySample.ID))
 							}
+							confText := strings.TrimSpace(af.ConfidenceExplanation)
+							if confText == "" {
+								confText = "model_interpretation_uncalibrated"
+							}
+							ratText := strings.TrimSpace(af.Title)
+							if ratText == "" {
+								ratText = "grounded_ai_finding"
+							}
 							findings = append(findings, FindingItem{
 								FindingID:                   af.FindingID,
 								Category:                    "ai_" + string(af.Classification),
 								Description:                 af.FactualSummary,
 								ObservationOrInterpretation: string(af.Classification),
 								SourceSubsystem:             "stage10_local_ai",
-								Confidence:                  af.ConfidenceExplanation,
-								Rationale:                   af.Title,
+								Confidence:                  confText,
+								Rationale:                   ratText,
 								EvidenceRefs:                refs,
 								Limitations:                 strings.Join(af.Limitations, "; "),
 							})

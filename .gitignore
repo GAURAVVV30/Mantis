@@ -1,11 +1,15 @@
-# Build outputs
+# Build & release outputs
 /bin/
+/dist/
 /mantis
 *.exe
 *.test
 *.out
 coverage.txt
 coverage.html
+
+# Documentation
+/docs/
 
 # Local runtime/evidence workspaces
 /data/
@@ -15,5 +19,15 @@ coverage.html
 .env
 *.local.yaml
 
+# Temporary, backup, and log files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
 # Editor/OS files
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
