@@ -203,3 +203,38 @@ detonation:
   max_timeout: 120s
   require_verified_isolation: true
   abort_on_telemetry_loss: false
+
+kernel:
+  default_profile_id: linux-6.1-lts-x86_64-kprobes-v1
+  max_concurrent_jobs: 1
+  default_timeout: 45s
+  max_timeout: 180s
+  require_verified_isolation: true
+  require_compatibility_check: true
+
+datalake:
+  schema_version: mantis.stage22.telemetry/v1
+  queue_capacity: 256
+  batch_size: 64
+  max_rows_per_row_group: 1024
+  max_file_bytes: 33554432
+  max_buffered_bytes: 16777216
+  compression: gzip
+  workers: 2
+  max_retries: 2
+  raw_retention_days: 90
+  normalized_retention_days: 30
+
+analytics:
+  engine_mode: auto
+  python_bin: python3
+  memory_limit_mb: 512
+  temp_disk_limit_mb: 256
+  max_threads: 2
+  query_timeout: 30s
+  max_result_rows: 10000
+  max_output_bytes: 16777216
+  max_concurrent_jobs: 2
+  feature_schema_version: mantis.stage23.features/v1
+  correlation_rule_version: mantis.stage23.corr/v1
+  allow_arbitrary_sql: false

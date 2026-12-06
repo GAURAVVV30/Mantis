@@ -95,22 +95,24 @@ type PEInfo struct {
 
 // ELFInfo holds safe static metadata extracted from an ELF binary.
 type ELFInfo struct {
-	Class            string              `json:"class"`
-	Endianness       string              `json:"endianness"`
-	Machine          string              `json:"machine"`
-	Type             string              `json:"type"`
-	EntryPoint       uint64              `json:"entry_point"`
-	Interpreter      string              `json:"interpreter,omitempty"`
-	BuildID          string              `json:"build_id,omitempty"`
-	ProgramHeaders   int                 `json:"program_headers"`
-	SectionHeaders   int                 `json:"section_headers"`
-	HasWXSegment     bool                `json:"has_wx_segment"`
-	HasRelocations   bool                `json:"has_relocations"`
-	DynamicLibraries []string            `json:"dynamic_libraries,omitempty"`
-	DynamicSymbols   []string            `json:"dynamic_symbols,omitempty"`
-	Sections         []SectionInfo       `json:"sections,omitempty"`
-	Imports          ImportExportSummary `json:"imports"`
-	ParserWarnings   []string            `json:"parser_warnings,omitempty"`
+	Class                 string              `json:"class"`
+	Endianness            string              `json:"endianness"`
+	Machine               string              `json:"machine"`
+	Type                  string              `json:"type"`
+	EntryPoint            uint64              `json:"entry_point"`
+	Interpreter           string              `json:"interpreter,omitempty"`
+	BuildID               string              `json:"build_id,omitempty"`
+	ProgramHeaders        int                 `json:"program_headers"`
+	SectionHeaders        int                 `json:"section_headers"`
+	HasWXSegment          bool                `json:"has_wx_segment"`
+	HasRelocations        bool                `json:"has_relocations"`
+	KernelModuleCandidate bool                `json:"kernel_module_candidate,omitempty"`
+	KernelHintNote        string              `json:"kernel_hint_note,omitempty"`
+	DynamicLibraries      []string            `json:"dynamic_libraries,omitempty"`
+	DynamicSymbols        []string            `json:"dynamic_symbols,omitempty"`
+	Sections              []SectionInfo       `json:"sections,omitempty"`
+	Imports               ImportExportSummary `json:"imports"`
+	ParserWarnings        []string            `json:"parser_warnings,omitempty"`
 }
 
 // ImportExportSummary normalizes static library/symbol references and API-family hypotheses.

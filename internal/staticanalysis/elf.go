@@ -81,10 +81,17 @@ func AnalyzeELF(ctx context.Context, path string, size int64, caseID, jobID, art
 			}
 		}
 
+		var hasModinfo, hasThisModule bool
 		for _, sec := range ef.Sections {
 			if ctx.Err() != nil {
 				parseErr = ctx.Err()
 				return
+			}
+			if sec.Name == ".modinfo" {
+				hasModinfo = true
+			}
+			if sec.Name == ".gnu.linkonce.this_module" {
+				hasThisModule = true
 			}
 			if sec.Type == elf.SHT_RELA || sec.Type == elf.SHT_REL {
 				elfInfo.HasRelocations = true
@@ -141,6 +148,11 @@ func AnalyzeELF(ctx context.Context, path string, size int64, caseID, jobID, art
 			elfInfo.DynamicSymbols = names
 			elfInfo.Imports.Symbols = names
 			elfInfo.Imports.APIFamilyHypotheses = classifyAPIFamilies(names)
+		}
+
+		if ef.Type == elf.ET_REL && (hasModinfo || hasThisModule) {
+			elfInfo.KernelModuleCandidate = true
+			elfInfo.KernelHintNote = "Relocatable ELF with .modinfo or .gnu.linkonce.this_module; verify kernel compatibility via Stage 21 before loading."
 		}
 
 		info = elfInfo

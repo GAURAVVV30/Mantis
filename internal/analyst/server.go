@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"github.com/GAURAVVV30/Mantis/internal/ai"
+	"github.com/GAURAVVV30/Mantis/internal/analytics"
 	"github.com/GAURAVVV30/Mantis/internal/attack"
 	"github.com/GAURAVVV30/Mantis/internal/cases"
 	"github.com/GAURAVVV30/Mantis/internal/config"
 	"github.com/GAURAVVV30/Mantis/internal/correlation"
+	"github.com/GAURAVVV30/Mantis/internal/datalake"
 	"github.com/GAURAVVV30/Mantis/internal/detonation"
 	"github.com/GAURAVVV30/Mantis/internal/evidence"
 	"github.com/GAURAVVV30/Mantis/internal/execution"
@@ -27,6 +29,7 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/intake"
 	"github.com/GAURAVVV30/Mantis/internal/intel"
 	"github.com/GAURAVVV30/Mantis/internal/interfaces"
+	"github.com/GAURAVVV30/Mantis/internal/kernelprofile"
 	"github.com/GAURAVVV30/Mantis/internal/network"
 	"github.com/GAURAVVV30/Mantis/internal/report"
 	"github.com/GAURAVVV30/Mantis/internal/risk"
@@ -59,6 +62,9 @@ type Server struct {
 	reportGen    *report.Generator
 	intakeSvc    *intake.Service
 	detCtrl      *detonation.Controller
+	kernelCtrl   *kernelprofile.Controller
+	lakePipeline *datalake.Pipeline
+	analyticsSvc *analytics.Service
 	genMu        sync.Mutex
 	mux          *http.ServeMux
 }
@@ -120,6 +126,18 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 	if err != nil {
 		return nil, err
 	}
+	kernelCtrl, err := kernelprofile.NewController(cfg, nil, caseMgr, evStore, sbRt, netCtrl, &kernelprofile.UDSGuestKernelRunner{})
+	if err != nil {
+		return nil, err
+	}
+	lakePipeline, err := datalake.NewPipeline(cfg)
+	if err != nil {
+		return nil, err
+	}
+	analyticsSvc, err := analytics.NewService(cfg, lakePipeline.Catalog(), evStore)
+	if err != nil {
+		return nil, err
+	}
 
 	s := &Server{
 		cfg:          cfg,
@@ -135,6 +153,9 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 		reportGen:    reportGen,
 		intakeSvc:    intakeSvc,
 		detCtrl:      detCtrl,
+		kernelCtrl:   kernelCtrl,
+		lakePipeline: lakePipeline,
+		analyticsSvc: analyticsSvc,
 		mux:          http.NewServeMux(),
 	}
 	s.routes()
@@ -190,6 +211,21 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/intake/transfers", s.handleIntakeTransfers)
 	s.mux.HandleFunc("/api/v1/intake/transfers/", s.handleIntakeTransferDetail)
 	s.mux.HandleFunc("/api/v1/detonation/", s.handleDetonation)
+	s.mux.HandleFunc("/api/v1/kernel/profiles", s.handleKernelProfiles)
+	s.mux.HandleFunc("/api/v1/kernel/profiles/", s.handleKernelProfileDetail)
+	s.mux.HandleFunc("/api/v1/kernel/analysis", s.handleKernelAnalysisCreate)
+	s.mux.HandleFunc("/api/v1/kernel/analysis/", s.handleKernelAnalysisDetail)
+	s.mux.HandleFunc("/api/v1/datalake/metrics", s.handleDataLakeMetrics)
+	s.mux.HandleFunc("/api/v1/datalake/datasets", s.handleDataLakeDatasets)
+	s.mux.HandleFunc("/api/v1/datalake/datasets/", s.handleDataLakeDatasetDetail)
+	s.mux.HandleFunc("/api/v1/datalake/dlq", s.handleDataLakeDLQ)
+	s.mux.HandleFunc("/api/v1/analytics/query", s.handleAnalyticsQuery)
+	s.mux.HandleFunc("/api/v1/analytics/features", s.handleAnalyticsFeatures)
+	s.mux.HandleFunc("/api/v1/analytics/datasets", s.handleAnalyticsDatasets)
+	s.mux.HandleFunc("/api/v1/analytics/datasets/", s.handleAnalyticsDatasetDetail)
+	s.mux.HandleFunc("/api/v1/analytics/catalog", s.handleAnalyticsCatalog)
+	s.mux.HandleFunc("/api/v1/analytics/metrics", s.handleAnalyticsMetrics)
+	s.mux.HandleFunc("/api/v1/analytics/jobs/", s.handleAnalyticsJobCancel)
 
 	sub, err := fs.Sub(staticFS, "static")
 	if err == nil {
@@ -1057,4 +1093,320 @@ func (s *Server) handleDetonation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleKernelProfiles(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profiles":    s.kernelCtrl.ListKernelProfiles(),
+		"trust_model": kernelprofile.TrustModelCatalog(),
+	})
+}
+
+func (s *Server) handleKernelProfileDetail(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/kernel/profiles/")
+	if hasUnsafeID(id) {
+		writeErr(w, http.StatusBadRequest, "invalid profile_id")
+		return
+	}
+	prof, err := s.kernelCtrl.GetKernelProfile(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "kernel profile not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, prof)
+}
+
+func (s *Server) handleKernelAnalysisCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req kernelprofile.KernelAnalysisRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid kernel analysis request")
+		return
+	}
+	job, err := s.kernelCtrl.RequestKernelAnalysis(r.Context(), req)
+	if err != nil {
+		if job != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"job": job, "error": "kernel analysis did not complete"})
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "kernel analysis request rejected")
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (s *Server) handleKernelAnalysisDetail(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/kernel/analysis/")
+	if strings.HasSuffix(rest, "/cancel") {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !requireSameOrigin(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/cancel")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid job_id")
+			return
+		}
+		if err := s.kernelCtrl.CancelKernelAnalysis(r.Context(), id); err != nil {
+			writeErr(w, http.StatusBadRequest, "cancel failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "job_id": id})
+		return
+	}
+	if strings.HasSuffix(rest, "/telemetry") {
+		if !requireGET(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/telemetry")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid job_id")
+			return
+		}
+		tl, err := s.kernelCtrl.RetrieveKernelTelemetry(r.Context(), id)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "kernel telemetry not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"job_id": id, "telemetry": tl})
+		return
+	}
+	if strings.HasSuffix(rest, "/manifest") {
+		if !requireGET(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/manifest")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid job_id")
+			return
+		}
+		m, err := s.kernelCtrl.RetrieveKernelManifest(r.Context(), id)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "kernel manifest not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, m)
+		return
+	}
+	if !requireGET(w, r) {
+		return
+	}
+	if hasUnsafeID(rest) {
+		writeErr(w, http.StatusBadRequest, "invalid job_id")
+		return
+	}
+	st, err := s.kernelCtrl.GetKernelAnalysisStatus(r.Context(), rest)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "kernel analysis job not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) handleDataLakeMetrics(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.lakePipeline.Metrics())
+}
+
+func (s *Server) handleDataLakeDatasets(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	filter := datalake.DatasetFilter{
+		CaseID:      strings.TrimSpace(q.Get("case_id")),
+		Category:    strings.TrimSpace(q.Get("category")),
+		SourceClass: strings.TrimSpace(q.Get("source_class")),
+		ProfileID:   strings.TrimSpace(q.Get("profile_id")),
+	}
+	if filter.CaseID != "" && hasUnsafeID(filter.CaseID) {
+		writeErr(w, http.StatusBadRequest, "invalid case_id")
+		return
+	}
+	items, err := s.lakePipeline.Catalog().ListDatasets(r.Context(), filter)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to list datalake datasets")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"datasets": items})
+}
+
+func (s *Server) handleDataLakeDatasetDetail(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/datalake/datasets/")
+	if strings.HasSuffix(rest, "/verify") {
+		id := strings.TrimSuffix(rest, "/verify")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid dataset_id")
+			return
+		}
+		if err := s.lakePipeline.Catalog().VerifyDatasetIntegrity(r.Context(), id); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, "dataset integrity verification failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"dataset_id": id, "verified": true})
+		return
+	}
+	if hasUnsafeID(rest) {
+		writeErr(w, http.StatusBadRequest, "invalid dataset_id")
+		return
+	}
+	m, err := s.lakePipeline.Catalog().GetDataset(rest)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "dataset not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) handleDataLakeDLQ(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	items, err := s.lakePipeline.ListDeadLetters()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to list dead letters")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"dead_letters": items})
+}
+
+func (s *Server) handleAnalyticsQuery(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	var req analytics.QueryRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid analytics query request")
+		return
+	}
+	res, err := s.analyticsSvc.ExecuteQuery(r.Context(), req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "analytics query rejected or failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleAnalyticsFeatures(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	var req struct {
+		CaseID        string   `json:"case_id"`
+		AnalysisJobID string   `json:"analysis_job_id,omitempty"`
+		DatasetIDs    []string `json:"dataset_ids,omitempty"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid feature generation request")
+		return
+	}
+	m, err := s.analyticsSvc.BuildDerivedFeatures(r.Context(), req.CaseID, req.AnalysisJobID, req.DatasetIDs)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "feature generation failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) handleAnalyticsDatasets(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	items, err := s.analyticsSvc.ListDerivedDatasets()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to list derived datasets")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"datasets": items})
+}
+
+func (s *Server) handleAnalyticsDatasetDetail(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/analytics/datasets/")
+	if hasUnsafeID(id) {
+		writeErr(w, http.StatusBadRequest, "invalid dataset_id")
+		return
+	}
+	m, err := s.analyticsSvc.GetDerivedDataset(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "derived dataset not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) handleAnalyticsCatalog(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"features": analytics.FeatureCatalog()})
+}
+
+func (s *Server) handleAnalyticsMetrics(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.analyticsSvc.Metrics())
+}
+
+func (s *Server) handleAnalyticsJobCancel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/analytics/jobs/")
+	if !strings.HasSuffix(rest, "/cancel") {
+		writeErr(w, http.StatusNotFound, "unknown analytics job action")
+		return
+	}
+	id := strings.TrimSuffix(rest, "/cancel")
+	if hasUnsafeID(id) {
+		writeErr(w, http.StatusBadRequest, "invalid job_id")
+		return
+	}
+	if err := s.analyticsSvc.CancelJob(id); err != nil {
+		writeErr(w, http.StatusBadRequest, "cancel failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "job_id": id})
 }

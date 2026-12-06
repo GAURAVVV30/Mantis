@@ -80,6 +80,15 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if cfg.Storage.DetonationDir == def.Storage.DetonationDir {
 			cfg.Storage.DetonationDir = filepath.Join(cfg.Storage.DataDir, "detonation")
 		}
+		if cfg.Storage.KernelDir == def.Storage.KernelDir {
+			cfg.Storage.KernelDir = filepath.Join(cfg.Storage.DataDir, "kernel")
+		}
+		if cfg.Storage.DataLakeDir == def.Storage.DataLakeDir {
+			cfg.Storage.DataLakeDir = filepath.Join(cfg.Storage.DataDir, "datalake")
+		}
+		if cfg.Storage.AnalyticsDir == def.Storage.AnalyticsDir {
+			cfg.Storage.AnalyticsDir = filepath.Join(cfg.Storage.DataDir, "analytics")
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -216,6 +225,15 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := strings.TrimSpace(getenv("MANTIS_DETONATION_DIR")); v != "" {
 		cfg.Storage.DetonationDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_KERNEL_DIR")); v != "" {
+		cfg.Storage.KernelDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_DATALAKE_DIR")); v != "" {
+		cfg.Storage.DataLakeDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_ANALYTICS_DIR")); v != "" {
+		cfg.Storage.AnalyticsDir = v
 	}
 
 	if err := applyInt64Env(getenv, "MANTIS_MAX_SAMPLE_BYTES", &cfg.Ingestion.MaxSampleBytes); err != nil {
@@ -531,6 +549,45 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 		return err
 	}
 	if err := applyBoolEnv(getenv, "MANTIS_DETONATION_REQUIRE_VERIFIED_ISOLATION", &cfg.Detonation.RequireVerifiedIsolation); err != nil {
+		return err
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_KERNEL_DEFAULT_PROFILE_ID")); v != "" {
+		cfg.Kernel.DefaultProfileID = v
+	}
+	if err := applyIntEnv(getenv, "MANTIS_KERNEL_MAX_CONCURRENT_JOBS", &cfg.Kernel.MaxConcurrentJobs); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_KERNEL_DEFAULT_TIMEOUT", &cfg.Kernel.DefaultTimeout); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_KERNEL_MAX_TIMEOUT", &cfg.Kernel.MaxTimeout); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_KERNEL_REQUIRE_VERIFIED_ISOLATION", &cfg.Kernel.RequireVerifiedIsolation); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_KERNEL_REQUIRE_COMPATIBILITY_CHECK", &cfg.Kernel.RequireCompatibilityCheck); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_DATALAKE_QUEUE_CAPACITY", &cfg.DataLake.QueueCapacity); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_DATALAKE_BATCH_SIZE", &cfg.DataLake.BatchSize); err != nil {
+		return err
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_DATALAKE_COMPRESSION")); v != "" {
+		cfg.DataLake.Compression = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_ANALYTICS_ENGINE_MODE")); v != "" {
+		cfg.Analytics.EngineMode = v
+	}
+	if err := applyIntEnv(getenv, "MANTIS_ANALYTICS_MEMORY_LIMIT_MB", &cfg.Analytics.MemoryLimitMB); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_ANALYTICS_QUERY_TIMEOUT", &cfg.Analytics.QueryTimeout); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_ANALYTICS_MAX_RESULT_ROWS", &cfg.Analytics.MaxResultRows); err != nil {
 		return err
 	}
 

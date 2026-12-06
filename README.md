@@ -25,6 +25,9 @@
 - **Stage 18 (Secure Guest-Side Archive Processing):** Verified (`internal/guestextract`, bounded guest-only `zip`/`tar`/`gzip` extraction, decompression-bomb/traversal/symlink/collision guards, nested archive limits, UDS RPC & Stage 3 derived manifest provenance)
 - **Stage 19 (Static Malware Analysis Pipeline):** Verified (`internal/staticanalysis`, panic-guarded `debug/pe` & `debug/elf`, entropy/W+X/overlay, bounded strings, embedded signatures, local static rules, Stage 18 manifest batch integration)
 - **Stage 20 (Controlled Dynamic Analysis & Detonation):** Verified (`internal/detonation`, policy-enforced disposable microVM lifecycle, fail-closed `VerifyIsolation` gating, `UDSGuestLauncher`, normalized timeline/trust/findings, deterministic cleanup + `Reconcile`, Stage 3 derived provenance, `/api/v1/detonation/*`)
+- **Stage 21 (Kernel Malware Analysis Profile):** Verified (`internal/kernelprofile`, immutable guest kernel profile registry, ELF/`.modinfo`/`vermagic` compatibility checks, capability detection, 7-level guest-compromise-aware trust model, crash/integrity classification, `/api/v1/kernel/*`)
+- **Stage 22 (Telemetry Data Lake & Parquet Storage):** Verified (`internal/datalake`, 4-layer raw/norm/Parquet/catalog pipeline, pure-Go `PAR1` Parquet writer+reader with `gzip`/`uncompressed`, low-cardinality partitioning, SHA-256 integrity manifests, bounded queue/backpressure/DLQ, retention with `PreservationHold`, `/api/v1/datalake/*`)
+- **Stage 23 (DuckDB + Polars Telemetry Analytics Engine):** Verified (`internal/analytics` + `analytics/mantis_analytics/`, allowlisted query templates, path/SQLi confinement, execution-scoped correlations, versioned derived features & lineage, `native_go` Parquet backend + locked DuckDB/Polars runner, `/api/v1/analytics/*`)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 

@@ -24,6 +24,9 @@ type Config struct {
 	GuestExtract   GuestExtractConfig   `yaml:"guest_extract"`
 	StaticAnalysis StaticAnalysisConfig `yaml:"static_analysis"`
 	Detonation     DetonationConfig     `yaml:"detonation"`
+	Kernel         KernelConfig         `yaml:"kernel"`
+	DataLake       DataLakeConfig       `yaml:"datalake"`
+	Analytics      AnalyticsConfig      `yaml:"analytics"`
 	Security       SecurityConfig       `yaml:"security"`
 }
 
@@ -71,6 +74,9 @@ type StorageConfig struct {
 	ReportDir     string `yaml:"report_dir"`
 	IntakeDir     string `yaml:"intake_dir"`
 	DetonationDir string `yaml:"detonation_dir"`
+	KernelDir     string `yaml:"kernel_dir"`
+	DataLakeDir   string `yaml:"datalake_dir"`
+	AnalyticsDir  string `yaml:"analytics_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -260,6 +266,47 @@ type DetonationConfig struct {
 	AbortOnTelemetryLoss     bool          `yaml:"abort_on_telemetry_loss"`
 }
 
+// KernelConfig defines Stage 21 kernel malware analysis profile and containment limits.
+type KernelConfig struct {
+	DefaultProfileID          string        `yaml:"default_profile_id"`
+	MaxConcurrentJobs         int           `yaml:"max_concurrent_jobs"`
+	DefaultTimeout            time.Duration `yaml:"default_timeout"`
+	MaxTimeout                time.Duration `yaml:"max_timeout"`
+	RequireVerifiedIsolation  bool          `yaml:"require_verified_isolation"`
+	RequireCompatibilityCheck bool          `yaml:"require_compatibility_check"`
+}
+
+// DataLakeConfig defines Stage 22 telemetry data lake and Parquet storage bounds.
+type DataLakeConfig struct {
+	SchemaVersion           string `yaml:"schema_version"`
+	QueueCapacity           int    `yaml:"queue_capacity"`
+	BatchSize               int    `yaml:"batch_size"`
+	MaxRowsPerRowGroup      int    `yaml:"max_rows_per_row_group"`
+	MaxFileBytes            int64  `yaml:"max_file_bytes"`
+	MaxBufferedBytes        int64  `yaml:"max_buffered_bytes"`
+	Compression             string `yaml:"compression"` // gzip or uncompressed
+	Workers                 int    `yaml:"workers"`
+	MaxRetries              int    `yaml:"max_retries"`
+	RawRetentionDays        int    `yaml:"raw_retention_days"`
+	NormalizedRetentionDays int    `yaml:"normalized_retention_days"`
+}
+
+// AnalyticsConfig defines Stage 23 DuckDB + Polars telemetry analytics bounds.
+type AnalyticsConfig struct {
+	EngineMode             string        `yaml:"engine_mode"` // auto, python_duckdb_polars, native_go
+	PythonBin              string        `yaml:"python_bin"`
+	MemoryLimitMB          int           `yaml:"memory_limit_mb"`
+	TempDiskLimitMB        int           `yaml:"temp_disk_limit_mb"`
+	MaxThreads             int           `yaml:"max_threads"`
+	QueryTimeout           time.Duration `yaml:"query_timeout"`
+	MaxResultRows          int           `yaml:"max_result_rows"`
+	MaxOutputBytes         int64         `yaml:"max_output_bytes"`
+	MaxConcurrentJobs      int           `yaml:"max_concurrent_jobs"`
+	FeatureSchemaVersion   string        `yaml:"feature_schema_version"`
+	CorrelationRuleVersion string        `yaml:"correlation_rule_version"`
+	AllowArbitrarySQL      bool          `yaml:"allow_arbitrary_sql"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -306,6 +353,9 @@ func Default() Config {
 			ReportDir:     "./data/reports",
 			IntakeDir:     "./data/intake",
 			DetonationDir: "./data/detonation",
+			KernelDir:     "./data/kernel",
+			DataLakeDir:   "./data/datalake",
+			AnalyticsDir:  "./data/analytics",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -461,6 +511,41 @@ func Default() Config {
 			MaxTimeout:               120 * time.Second,
 			RequireVerifiedIsolation: true,
 			AbortOnTelemetryLoss:     false,
+		},
+		Kernel: KernelConfig{
+			DefaultProfileID:          "linux-6.1-lts-x86_64-kprobes-v1",
+			MaxConcurrentJobs:         1,
+			DefaultTimeout:            45 * time.Second,
+			MaxTimeout:                180 * time.Second,
+			RequireVerifiedIsolation:  true,
+			RequireCompatibilityCheck: true,
+		},
+		DataLake: DataLakeConfig{
+			SchemaVersion:           "mantis.stage22.telemetry/v1",
+			QueueCapacity:           256,
+			BatchSize:               64,
+			MaxRowsPerRowGroup:      1024,
+			MaxFileBytes:            32 << 20, // 32 MiB
+			MaxBufferedBytes:        16 << 20, // 16 MiB
+			Compression:             "gzip",
+			Workers:                 2,
+			MaxRetries:              2,
+			RawRetentionDays:        90,
+			NormalizedRetentionDays: 30,
+		},
+		Analytics: AnalyticsConfig{
+			EngineMode:             "auto",
+			PythonBin:              "python3",
+			MemoryLimitMB:          512,
+			TempDiskLimitMB:        256,
+			MaxThreads:             2,
+			QueryTimeout:           30 * time.Second,
+			MaxResultRows:          10000,
+			MaxOutputBytes:         16 << 20, // 16 MiB
+			MaxConcurrentJobs:      2,
+			FeatureSchemaVersion:   "mantis.stage23.features/v1",
+			CorrelationRuleVersion: "mantis.stage23.corr/v1",
+			AllowArbitrarySQL:      false,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

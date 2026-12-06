@@ -275,3 +275,50 @@ Stage 20 provides controlled, policy-bounded dynamic analysis inside disposable 
 - `timeline.go`: `BuildTimelineAndFindings` normalizing host lifecycle, guest telemetry, and simulated network observations while explicitly tracking `DroppedEvents`, `GuestDisconnected`, and `TamperingIndicators` in `TelemetryTrustSummary`.
 - `controller.go`: `Controller` enforcing raw-archive rejection, fail-closed `VerifyIsolation` checks before `sbRt.Start`, deterministic `Stop`/`ForceStop` → `Destroy` → `Teardown` cleanup, `Reconcile` for interrupted jobs, and Stage 3 `ClassDerived` provenance registration (`detonation_timeline`, `detonation_findings`, `detonation_manifest`).
 - `internal/analyst/server.go`: Exposes `/api/v1/detonation/{id}`, `/api/v1/detonation/{id}/timeline`, `/api/v1/detonation/{id}/manifest`, and same-origin `POST /api/v1/detonation/{id}/cancel`.
+
+## 21. Stage 21 Kernel Malware Analysis Profile Architecture
+
+Stage 21 implements a dedicated, guest-compromise-aware kernel malware analysis subsystem (`internal/kernelprofile/`) targeting disposable Firecracker Linux guest kernels (never modifying the host kernel or loading untrusted modules into the host):
+
+- `model.go`: `mantis.stage21.kernel/v1` schema, 14-state lifecycle (`QUEUED` → `PROFILE_VALIDATION` → `COMPATIBILITY_CHECK` → `VM_PREPARATION` → `INSTRUMENTATION_VALIDATION` → `EXECUTION` → `TELEMETRY_COLLECTION` → `TERMINATION` → `DISPOSAL` → `COMPLETE` | `PARTIAL` | `FAILED` | `ABORTED` | `CLEANUP_PENDING`), `KernelExecutionPolicy` + `ValidatePolicy` (rejecting AI authorization), and 7-level `TrustLevel` (`host_observed`, `guest_kernel_observed`, `guest_agent_reported`, `simulated`, `derived`, `unverified`, `suspected_tampered`).
+- `registry.go`: Controlled `Registry` with reproducible guest kernel profiles (`linux-6.1-lts-x86_64-kprobes-v1`, `linux-6.6-lts-x86_64-ebpf-v1`) locked by `ConfigHash`.
+- `compatibility.go`: Panic-guarded `debug/elf` + `.modinfo` (`vermagic`, `depends`, `license`) + kernel symbol inspection (`__this_module`, `init_module`, `commit_creds`, `prepare_kernel_cred`), failing closed on architecture or `vermagic` mismatch without silent substitution.
+- `instrumentation.go`: Explicit capability detection (`ebpf_tracepoints`, `ebpf_lsm`, `tracepoints`, `kprobes`, `ftrace_syscalls`, `auditd`, `module_notifier`, `proc_connector`, `inetsim_boundary`) documenting unsupported telemetry explicitly, plus `UDSGuestKernelRunner`.
+- `telemetry.go` & `controller.go`: `EvaluateIntegrity`, `ClassifyCrashOrFailure` (`sample_induced_suspected` vs `infrastructure_failure` vs `execution_timeout` vs `host_termination`), `NormalizeKernelTelemetry`, `sandbox.Runtime.Configure(BootAssets)` integration, deterministic host-controlled disposal, `Reconcile`, and Stage 3 `ClassDerived` provenance (`kernel_telemetry`, `kernel_findings`, `kernel_manifest`).
+- `internal/analyst/server.go`: Exposes `/api/v1/kernel/profiles`, `/api/v1/kernel/profiles/{id}`, `POST /api/v1/kernel/analysis`, `/api/v1/kernel/analysis/{id}`, `/api/v1/kernel/analysis/{id}/telemetry`, `/api/v1/kernel/analysis/{id}/manifest`, and `POST /api/v1/kernel/analysis/{id}/cancel`.
+
+### Stage 21 Supported Kernel & Instrumentation Matrix
+
+| Profile ID | Kernel | Arch | Enabled Instrumentation | Limitations |
+| --- | --- | --- | --- | --- |
+| `linux-6.1-lts-x86_64-kprobes-v1` | `6.1.90` | `x86_64` | `tracepoints`, `kprobes`, `ftrace_syscalls`, `auditd`, `module_notifier`, `proc_connector`, `inetsim_boundary` | `ebpf_tracepoints`/`ebpf_lsm` unavailable; guest rootkits may hide modules from in-guest lists |
+| `linux-6.6-lts-x86_64-ebpf-v1` | `6.6.45` | `x86_64` | `ebpf_tracepoints`, `ebpf_lsm`, `tracepoints`, `ftrace_syscalls`, `auditd`, `module_notifier`, `inetsim_boundary` | Arbitrary kernel-write rootkits may unhook eBPF/ftrace inside guest |
+
+### Stage 21 Residual Risks & Limitations
+
+- Live Firecracker KVM boot, real `vmlinux`/rootfs images, and in-guest kernel agent binaries are host-gated on hosts lacking `/dev/kvm`, `firecracker`, and `inetsim`.
+- Guest-originated telemetry is inherently tamperable upon guest kernel compromise; host lifecycle and network boundary observations remain the sole authoritative containment proof.
+
+## 22. Stage 22 Telemetry Data Lake & Parquet Storage Architecture
+
+Stage 22 implements a 4-layer, provenance-aware telemetry data lake (`internal/datalake/`) preparing Stage 7/19/20/21 observations for Stage 23 DuckDB/Polars analytics:
+
+- **Layer A (`raw.go`):** `RawStore` preserves immutable `0400` raw event records (`RawEventRecord`) independently of normalization success, referencing upstream Stage 3 `evidence_reference`s instead of duplicating large binary payloads.
+- **Layer B (`schema.go`, `normalize.go`):** `CanonicalEvent` (`mantis.stage22.telemetry/v1`, evolvable to `v2` via `CheckSchemaEvolution`), heterogeneous adapters (`FromStaticReport`, `FromDetonationTimeline`, `FromKernelTelemetry`, `FromStage7Event`), clock-drift/late-event classification without overwriting original `EventTimestamp`, trust-level preservation, and `Deduplicator` (deduplicating on `(Source, SourceEventID)` or `DeliverySequence` while preserving legitimate repeated events).
+- **Layer C (`parquet.go`):** Pure-Go Apache Parquet binary writer & reader (`PAR1` header/trailer, Thrift Compact Protocol `FileMetaData`/`RowGroup`/`ColumnChunk`/`PageHeader`, RLE definition levels, PLAIN encoding, `gzip`/`uncompressed`, bounded `MaxRowsPerRowGroup`, atomic write-to-temp + `fsync` + `0440` + `os.Rename`).
+- **Layer D (`catalog.go`, `pipeline.go`):** Low-cardinality partitioning (`date=.../case=.../category=.../source_class=.../profile=...`), `Catalog` (`VerifyDatasetIntegrity`, `ReadDatasetRows` read-only interface for Stage 23), `ApplyRetention` with `PreservationHold` (never deleting Stage 3 evidence), bounded ingestion queue with backpressure, retries, `DeadLetterRecord`s, startup `.tmp-*` recovery, and `MetricsSnapshot`.
+- `internal/analyst/server.go`: Exposes `/api/v1/datalake/metrics`, `/api/v1/datalake/datasets`, `/api/v1/datalake/datasets/{id}`, `/api/v1/datalake/datasets/{id}/verify`, and `/api/v1/datalake/dlq`.
+
+### Stage 22 Integrity Model & Residual Risks
+
+- Dataset SHA-256 hashes and `PAR1` structural validation protect published Parquet files against silent corruption or post-publication tampering; they do not replace Stage 3 cryptographic chain-of-custody logs (`custody/*.jsonl`), which remain authoritative for forensic evidence.
+- Pure-Go Parquet writer currently supports `PLAIN` + RLE definition levels with `gzip`/`uncompressed` (dictionary encoding and Snappy/Zstd codecs can be added in future schema/writer revisions if needed).
+
+## 23. Stage 23 DuckDB + Polars Telemetry Analytics Architecture
+
+Stage 23 implements an offline analytical subsystem (`internal/analytics/` + `analytics/mantis_analytics/`) over Stage 22 Parquet datasets:
+
+- **Query Security (`security.go`, `analytics/mantis_analytics/security.py`):** Prohibits arbitrary SQL (`allow_arbitrary_sql: false`), enforces allowlisted `QueryTemplate`s, rejects SQL injection/traversal/symlinks via `ConfineDatasetPath`, and locks DuckDB (`enable_external_access=false`, `allow_unsigned_extensions=false`, `lock_configuration=true`, memory/temp/thread limits).
+- **Correlation & Features (`correlate_features.go`, `analytics/mantis_analytics/engine.py`):** Scopes correlations strictly to `(CaseID, AnalysisJobID)` (`CORR-001`–`CORR-003`), computes 5 documented features (`mantis.stage23.features/v1`), surfaces `DataQualityReport` issues without silently repairing them, and persists immutable `DerivedDatasetManifest`s with Stage 22 `InputDatasetIDs`/`InputParquetSHA256s` and `IdempotencyKey`.
+- `internal/analyst/server.go`: Exposes `/api/v1/analytics/query`, `/api/v1/analytics/features`, `/api/v1/analytics/datasets`, `/api/v1/analytics/datasets/{id}`, `/api/v1/analytics/catalog`, `/api/v1/analytics/metrics`, and `/api/v1/analytics/jobs/{id}/cancel`.
+- See `docs/stage23_*.md` for the feature catalog, query security, data lineage, benchmarks, and implementation report.

@@ -47,6 +47,9 @@ func (c Config) Validate() error {
 	errs = append(errs, validateGuestExtract(c.GuestExtract)...)
 	errs = append(errs, validateStaticAnalysis(c.StaticAnalysis)...)
 	errs = append(errs, validateDetonation(c.Detonation)...)
+	errs = append(errs, validateKernel(c.Kernel)...)
+	errs = append(errs, validateDataLake(c.DataLake)...)
+	errs = append(errs, validateAnalytics(c.Analytics)...)
 
 	return errors.Join(errs...)
 }
@@ -161,6 +164,15 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.detonation_dir", st.DetonationDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.kernel_dir", st.KernelDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.datalake_dir", st.DataLakeDir); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validateDirPath("storage.analytics_dir", st.AnalyticsDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -260,6 +272,24 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.DetonationDir != "" && st.EvidenceDir != "" && filepath.Clean(st.DetonationDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.detonation_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.KernelDir != "" && st.TempDir != "" && filepath.Clean(st.KernelDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.kernel_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.KernelDir != "" && st.EvidenceDir != "" && filepath.Clean(st.KernelDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.kernel_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.DataLakeDir != "" && st.TempDir != "" && filepath.Clean(st.DataLakeDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.datalake_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.DataLakeDir != "" && st.EvidenceDir != "" && filepath.Clean(st.DataLakeDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.datalake_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.AnalyticsDir != "" && st.TempDir != "" && filepath.Clean(st.AnalyticsDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.analytics_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.AnalyticsDir != "" && st.EvidenceDir != "" && filepath.Clean(st.AnalyticsDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.analytics_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -771,6 +801,82 @@ func validateDetonation(d DetonationConfig) []error {
 	}
 	if d.MaxTimeout <= 0 || d.MaxTimeout < d.DefaultTimeout {
 		errs = append(errs, errors.New("detonation.max_timeout must be >= detonation.default_timeout"))
+	}
+	return errs
+}
+
+func validateKernel(k KernelConfig) []error {
+	var errs []error
+	if strings.TrimSpace(k.DefaultProfileID) == "" {
+		errs = append(errs, errors.New("kernel.default_profile_id must not be empty"))
+	}
+	if k.MaxConcurrentJobs <= 0 {
+		errs = append(errs, errors.New("kernel.max_concurrent_jobs must be greater than 0"))
+	}
+	if k.DefaultTimeout <= 0 {
+		errs = append(errs, errors.New("kernel.default_timeout must be greater than 0"))
+	}
+	if k.MaxTimeout <= 0 || k.MaxTimeout < k.DefaultTimeout {
+		errs = append(errs, errors.New("kernel.max_timeout must be >= kernel.default_timeout"))
+	}
+	return errs
+}
+
+func validateDataLake(d DataLakeConfig) []error {
+	var errs []error
+	if strings.TrimSpace(d.SchemaVersion) == "" {
+		errs = append(errs, errors.New("datalake.schema_version must not be empty"))
+	}
+	if d.QueueCapacity <= 0 {
+		errs = append(errs, errors.New("datalake.queue_capacity must be greater than 0"))
+	}
+	if d.BatchSize <= 0 {
+		errs = append(errs, errors.New("datalake.batch_size must be greater than 0"))
+	}
+	if d.MaxRowsPerRowGroup <= 0 {
+		errs = append(errs, errors.New("datalake.max_rows_per_row_group must be greater than 0"))
+	}
+	if d.MaxFileBytes <= 0 {
+		errs = append(errs, errors.New("datalake.max_file_bytes must be greater than 0"))
+	}
+	if d.Workers <= 0 {
+		errs = append(errs, errors.New("datalake.workers must be greater than 0"))
+	}
+	switch strings.ToLower(strings.TrimSpace(d.Compression)) {
+	case "gzip", "uncompressed":
+	default:
+		errs = append(errs, fmt.Errorf("datalake.compression %q must be gzip or uncompressed", d.Compression))
+	}
+	return errs
+}
+
+func validateAnalytics(a AnalyticsConfig) []error {
+	var errs []error
+	switch strings.ToLower(strings.TrimSpace(a.EngineMode)) {
+	case "auto", "python_duckdb_polars", "native_go":
+	default:
+		errs = append(errs, fmt.Errorf("analytics.engine_mode %q must be auto, python_duckdb_polars, or native_go", a.EngineMode))
+	}
+	if a.MemoryLimitMB <= 0 {
+		errs = append(errs, errors.New("analytics.memory_limit_mb must be greater than 0"))
+	}
+	if a.TempDiskLimitMB <= 0 {
+		errs = append(errs, errors.New("analytics.temp_disk_limit_mb must be greater than 0"))
+	}
+	if a.MaxThreads <= 0 {
+		errs = append(errs, errors.New("analytics.max_threads must be greater than 0"))
+	}
+	if a.QueryTimeout <= 0 {
+		errs = append(errs, errors.New("analytics.query_timeout must be greater than 0"))
+	}
+	if a.MaxResultRows <= 0 {
+		errs = append(errs, errors.New("analytics.max_result_rows must be greater than 0"))
+	}
+	if a.MaxConcurrentJobs <= 0 {
+		errs = append(errs, errors.New("analytics.max_concurrent_jobs must be greater than 0"))
+	}
+	if a.AllowArbitrarySQL {
+		errs = append(errs, errors.New("analytics.allow_arbitrary_sql must remain false"))
 	}
 	return errs
 }
