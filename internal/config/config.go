@@ -4,25 +4,27 @@ import "time"
 
 // Config holds orchestrator configuration values.
 type Config struct {
-	App          AppConfig          `yaml:"app"`
-	Server       ServerConfig       `yaml:"server"`
-	Logging      LoggingConfig      `yaml:"logging"`
-	Storage      StorageConfig      `yaml:"storage"`
-	Ingestion    IngestionConfig    `yaml:"ingestion"`
-	Evidence     EvidenceConfig     `yaml:"evidence"`
-	Sandbox      SandboxConfig      `yaml:"sandbox"`
-	Network      NetworkConfig      `yaml:"network"`
-	Execution    ExecutionConfig    `yaml:"execution"`
-	Telemetry    TelemetryConfig    `yaml:"telemetry"`
-	Processing   ProcessingConfig   `yaml:"processing"`
-	Intel        IntelConfig        `yaml:"intel"`
-	AI           AIConfig           `yaml:"ai"`
-	Attack       AttackConfig       `yaml:"attack"`
-	Risk         RiskConfig         `yaml:"risk"`
-	Report       ReportConfig       `yaml:"report"`
-	Intake       IntakeConfig       `yaml:"intake"`
-	GuestExtract GuestExtractConfig `yaml:"guest_extract"`
-	Security     SecurityConfig     `yaml:"security"`
+	App            AppConfig            `yaml:"app"`
+	Server         ServerConfig         `yaml:"server"`
+	Logging        LoggingConfig        `yaml:"logging"`
+	Storage        StorageConfig        `yaml:"storage"`
+	Ingestion      IngestionConfig      `yaml:"ingestion"`
+	Evidence       EvidenceConfig       `yaml:"evidence"`
+	Sandbox        SandboxConfig        `yaml:"sandbox"`
+	Network        NetworkConfig        `yaml:"network"`
+	Execution      ExecutionConfig      `yaml:"execution"`
+	Telemetry      TelemetryConfig      `yaml:"telemetry"`
+	Processing     ProcessingConfig     `yaml:"processing"`
+	Intel          IntelConfig          `yaml:"intel"`
+	AI             AIConfig             `yaml:"ai"`
+	Attack         AttackConfig         `yaml:"attack"`
+	Risk           RiskConfig           `yaml:"risk"`
+	Report         ReportConfig         `yaml:"report"`
+	Intake         IntakeConfig         `yaml:"intake"`
+	GuestExtract   GuestExtractConfig   `yaml:"guest_extract"`
+	StaticAnalysis StaticAnalysisConfig `yaml:"static_analysis"`
+	Detonation     DetonationConfig     `yaml:"detonation"`
+	Security       SecurityConfig       `yaml:"security"`
 }
 
 // AppConfig defines application identity and environment settings.
@@ -68,6 +70,7 @@ type StorageConfig struct {
 	RiskDir       string `yaml:"risk_dir"`
 	ReportDir     string `yaml:"report_dir"`
 	IntakeDir     string `yaml:"intake_dir"`
+	DetonationDir string `yaml:"detonation_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -236,6 +239,27 @@ type GuestExtractConfig struct {
 	ProcessingTimeout      time.Duration `yaml:"processing_timeout"`
 }
 
+// StaticAnalysisConfig defines Stage 19 bounded static analysis limits inside the guest.
+type StaticAnalysisConfig struct {
+	MaxArtifactBytes       int64         `yaml:"max_artifact_bytes"`
+	MaxStrings             int           `yaml:"max_strings"`
+	MinStringLen           int           `yaml:"min_string_len"`
+	MaxStringOutputBytes   int           `yaml:"max_string_output_bytes"`
+	PerArtifactTimeout     time.Duration `yaml:"per_artifact_timeout"`
+	MaxConcurrentAnalyzers int           `yaml:"max_concurrent_analyzers"`
+}
+
+// DetonationConfig defines Stage 20 controlled dynamic analysis and detonation limits.
+type DetonationConfig struct {
+	PolicyVersion            string        `yaml:"policy_version"`
+	DefaultMode              string        `yaml:"default_mode"`
+	MaxConcurrentJobs        int           `yaml:"max_concurrent_jobs"`
+	DefaultTimeout           time.Duration `yaml:"default_timeout"`
+	MaxTimeout               time.Duration `yaml:"max_timeout"`
+	RequireVerifiedIsolation bool          `yaml:"require_verified_isolation"`
+	AbortOnTelemetryLoss     bool          `yaml:"abort_on_telemetry_loss"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -281,6 +305,7 @@ func Default() Config {
 			RiskDir:       "./data/risk",
 			ReportDir:     "./data/reports",
 			IntakeDir:     "./data/intake",
+			DetonationDir: "./data/detonation",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -419,6 +444,23 @@ func Default() Config {
 			MaxNestedDepth:         3,
 			MaxNestedArchives:      16,
 			ProcessingTimeout:      60 * time.Second,
+		},
+		StaticAnalysis: StaticAnalysisConfig{
+			MaxArtifactBytes:       64 << 20, // 64 MiB
+			MaxStrings:             2000,
+			MinStringLen:           4,
+			MaxStringOutputBytes:   512 << 10, // 512 KiB
+			PerArtifactTimeout:     15 * time.Second,
+			MaxConcurrentAnalyzers: 2,
+		},
+		Detonation: DetonationConfig{
+			PolicyVersion:            "mantis.stage20.policy/v1",
+			DefaultMode:              "observe_only",
+			MaxConcurrentJobs:        2,
+			DefaultTimeout:           30 * time.Second,
+			MaxTimeout:               120 * time.Second,
+			RequireVerifiedIsolation: true,
+			AbortOnTelemetryLoss:     false,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

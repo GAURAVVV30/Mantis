@@ -255,3 +255,23 @@ Stage 18 implements bounded, non-executing archive extraction strictly inside a 
   - `extractor.go`: `ExtractArchiveIntoWorkspace` verifying pre-extraction SHA-256/size, detecting format by content signature, rejecting traversal/absolute/symlink/hardlink/special-file/collision entries, enforcing streaming `MaxEntryBytes` and `MaxTotalExtractedBytes` (decompression-bomb defense), writing `0400` non-executable files via `O_NOFOLLOW`, and handling content-detected nested archives under `MaxNestedDepth`/`MaxNestedArchives` + hash cycle detection.
   - `service.go` & `rpc.go`: Job-scoped workspace confinement, idempotent `CleanupWorkspace`, and authenticated UDS `RPCServer`/`RPCClient` (`ProcessArtifact`, `GetProcessingStatus`, `CancelProcessing`, `RetrieveManifest`).
 - `internal/intake/manifest.go`: `RegisterExtractionManifest` persisting guest manifests as Stage 3 `ClassDerived` (`guest_extraction_manifest`) evidence linked to the Stage 17 `ClassRaw` archive.
+
+## 19. Stage 19 Static Malware Analysis Pipeline Architecture
+
+Stage 19 provides a bounded, read-only, non-executing static analysis pipeline (`internal/staticanalysis/`) operating over Stage 18 extracted guest artifacts:
+
+- `model.go`: `ArtifactReport` & `BatchReport` (`mantis.stage19.static/v1`), `Finding` distinguishing `directly_observed`, `parser_derived`, `heuristic_inference`, and `unverified_hypothesis`.
+- `identify_hash.go`: Single-pass streaming SHA-256/SHA-1/MD5 + 512-byte content identification and extension-conflict checks.
+- `pe.go` & `elf.go`: Panic-guarded `debug/pe` & `debug/elf` structural parsers extracting headers, sections, Shannon entropy, W+X regions, overlays, imports, and API-family hypotheses.
+- `strings_embed_sig.go`: Bounded ASCII/UTF-8/UTF-16LE string extraction, non-recursive embedded signature detection, and versioned local `SignatureRule` matching.
+- `orchestrator.go`: `Pipeline` with per-artifact timeouts, concurrency semaphore, and `AnalyzeExtractionManifest` isolating malformed-file errors per artifact.
+
+## 20. Stage 20 Controlled Dynamic Analysis & Detonation Architecture
+
+Stage 20 provides controlled, policy-bounded dynamic analysis inside disposable Firecracker microVMs (`internal/detonation/`) reusing Stage 4 (`sandbox.Runtime`), Stage 5 (`network.Controller`), Stage 2 (`cases.Manager`), and Stage 3 (`evidence.Repository`):
+
+- `model.go`: `mantis.stage20.detonation/v1` schema, 13-state lifecycle (`QUEUED` → `POLICY_VALIDATION` → `VM_PREPARATION` → `ARTIFACT_VERIFICATION` → `EXECUTION_READY` → `RUNNING` → `COLLECTING` → `TERMINATING` → `DISPOSING` → `COMPLETE` | `ABORTED` | `FAILED` | `CLEANUP_PENDING`), `ExecutionPolicy` + `ValidatePolicy`, `TrustLevel` (`host_observed`, `guest_observed`, `application_reported`, `simulated`, `derived`), and `FindingStatus` (`attempted`, `observed`, `simulated`, `inferred`).
+- `launcher.go`: `GuestLauncher` interface and `UDSGuestLauncher` communicating over an authenticated non-symlink Unix domain socket with typed `GuestLaunchRequest`s (never arbitrary shell strings).
+- `timeline.go`: `BuildTimelineAndFindings` normalizing host lifecycle, guest telemetry, and simulated network observations while explicitly tracking `DroppedEvents`, `GuestDisconnected`, and `TamperingIndicators` in `TelemetryTrustSummary`.
+- `controller.go`: `Controller` enforcing raw-archive rejection, fail-closed `VerifyIsolation` checks before `sbRt.Start`, deterministic `Stop`/`ForceStop` → `Destroy` → `Teardown` cleanup, `Reconcile` for interrupted jobs, and Stage 3 `ClassDerived` provenance registration (`detonation_timeline`, `detonation_findings`, `detonation_manifest`).
+- `internal/analyst/server.go`: Exposes `/api/v1/detonation/{id}`, `/api/v1/detonation/{id}/timeline`, `/api/v1/detonation/{id}/manifest`, and same-origin `POST /api/v1/detonation/{id}/cancel`.

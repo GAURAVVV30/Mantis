@@ -23,6 +23,8 @@
 - **Stage 16 (Architecture Gap Audit & Readiness):** Verified (read-only audit in `audit/`)
 - **Stage 17 (Secure Archive Intake & Controlled Guest Transfer):** Verified (`internal/intake`, metadata-only `zip`/`tar`/`gzip` validation without host extraction, authenticated `UDSGuestTransport`, `/api/v1/intake/*` APIs & `#intake` UI)
 - **Stage 18 (Secure Guest-Side Archive Processing):** Verified (`internal/guestextract`, bounded guest-only `zip`/`tar`/`gzip` extraction, decompression-bomb/traversal/symlink/collision guards, nested archive limits, UDS RPC & Stage 3 derived manifest provenance)
+- **Stage 19 (Static Malware Analysis Pipeline):** Verified (`internal/staticanalysis`, panic-guarded `debug/pe` & `debug/elf`, entropy/W+X/overlay, bounded strings, embedded signatures, local static rules, Stage 18 manifest batch integration)
+- **Stage 20 (Controlled Dynamic Analysis & Detonation):** Verified (`internal/detonation`, policy-enforced disposable microVM lifecycle, fail-closed `VerifyIsolation` gating, `UDSGuestLauncher`, normalized timeline/trust/findings, deterministic cleanup + `Reconcile`, Stage 3 derived provenance, `/api/v1/detonation/*`)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 

@@ -20,15 +20,18 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/cases"
 	"github.com/GAURAVVV30/Mantis/internal/config"
 	"github.com/GAURAVVV30/Mantis/internal/correlation"
+	"github.com/GAURAVVV30/Mantis/internal/detonation"
 	"github.com/GAURAVVV30/Mantis/internal/evidence"
 	"github.com/GAURAVVV30/Mantis/internal/execution"
 	"github.com/GAURAVVV30/Mantis/internal/health"
 	"github.com/GAURAVVV30/Mantis/internal/intake"
 	"github.com/GAURAVVV30/Mantis/internal/intel"
 	"github.com/GAURAVVV30/Mantis/internal/interfaces"
+	"github.com/GAURAVVV30/Mantis/internal/network"
 	"github.com/GAURAVVV30/Mantis/internal/report"
 	"github.com/GAURAVVV30/Mantis/internal/risk"
 	"github.com/GAURAVVV30/Mantis/internal/sample"
+	"github.com/GAURAVVV30/Mantis/internal/sandbox"
 )
 
 //go:embed static/*
@@ -55,6 +58,7 @@ type Server struct {
 	riskAssessor *risk.Assessor
 	reportGen    *report.Generator
 	intakeSvc    *intake.Service
+	detCtrl      *detonation.Controller
 	genMu        sync.Mutex
 	mux          *http.ServeMux
 }
@@ -104,6 +108,18 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 	if err != nil {
 		return nil, err
 	}
+	sbRt, err := sandbox.NewFirecrackerRuntime(cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	netCtrl, err := network.NewIsolationManager(cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	detCtrl, err := detonation.NewController(cfg, caseMgr, evStore, sbRt, netCtrl, &detonation.UDSGuestLauncher{})
+	if err != nil {
+		return nil, err
+	}
 
 	s := &Server{
 		cfg:          cfg,
@@ -118,6 +134,7 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 		riskAssessor: riskAssessor,
 		reportGen:    reportGen,
 		intakeSvc:    intakeSvc,
+		detCtrl:      detCtrl,
 		mux:          http.NewServeMux(),
 	}
 	s.routes()
@@ -172,6 +189,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/intake/transfer", s.handleIntakeTransfer)
 	s.mux.HandleFunc("/api/v1/intake/transfers", s.handleIntakeTransfers)
 	s.mux.HandleFunc("/api/v1/intake/transfers/", s.handleIntakeTransferDetail)
+	s.mux.HandleFunc("/api/v1/detonation/", s.handleDetonation)
 
 	sub, err := fs.Sub(staticFS, "static")
 	if err == nil {
@@ -968,4 +986,75 @@ func (s *Server) handleIntakeTransferDetail(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, tr)
+}
+
+func (s *Server) handleDetonation(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/detonation/")
+	if strings.HasSuffix(rest, "/cancel") {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !requireSameOrigin(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/cancel")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid job_id")
+			return
+		}
+		if err := s.detCtrl.CancelDetonation(r.Context(), id); err != nil {
+			writeErr(w, http.StatusBadRequest, "cancel failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "job_id": id})
+		return
+	}
+	if strings.HasSuffix(rest, "/timeline") {
+		if !requireGET(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/timeline")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid job_id")
+			return
+		}
+		tl, err := s.detCtrl.RetrieveBehaviorTimeline(r.Context(), id)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "timeline not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"job_id": id, "timeline": tl})
+		return
+	}
+	if strings.HasSuffix(rest, "/manifest") {
+		if !requireGET(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/manifest")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid job_id")
+			return
+		}
+		m, err := s.detCtrl.RetrieveDetonationManifest(r.Context(), id)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "manifest not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, m)
+		return
+	}
+	if !requireGET(w, r) {
+		return
+	}
+	if hasUnsafeID(rest) {
+		writeErr(w, http.StatusBadRequest, "invalid job_id")
+		return
+	}
+	st, err := s.detCtrl.GetDetonationStatus(r.Context(), rest)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "detonation job not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }

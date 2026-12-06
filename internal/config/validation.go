@@ -45,6 +45,8 @@ func (c Config) Validate() error {
 	errs = append(errs, validateReport(c.Report)...)
 	errs = append(errs, validateIntake(c.Intake)...)
 	errs = append(errs, validateGuestExtract(c.GuestExtract)...)
+	errs = append(errs, validateStaticAnalysis(c.StaticAnalysis)...)
+	errs = append(errs, validateDetonation(c.Detonation)...)
 
 	return errors.Join(errs...)
 }
@@ -156,6 +158,9 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.intake_dir", st.IntakeDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.detonation_dir", st.DetonationDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -249,6 +254,12 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.IntakeDir != "" && st.EvidenceDir != "" && filepath.Clean(st.IntakeDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.intake_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.DetonationDir != "" && st.TempDir != "" && filepath.Clean(st.DetonationDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.detonation_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.DetonationDir != "" && st.EvidenceDir != "" && filepath.Clean(st.DetonationDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.detonation_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -720,6 +731,46 @@ func validateGuestExtract(g GuestExtractConfig) []error {
 	}
 	if g.ProcessingTimeout <= 0 {
 		errs = append(errs, errors.New("guest_extract.processing_timeout must be greater than 0"))
+	}
+	return errs
+}
+
+func validateStaticAnalysis(s StaticAnalysisConfig) []error {
+	var errs []error
+	if s.MaxArtifactBytes <= 0 {
+		errs = append(errs, errors.New("static_analysis.max_artifact_bytes must be greater than 0"))
+	}
+	if s.MaxStrings <= 0 {
+		errs = append(errs, errors.New("static_analysis.max_strings must be greater than 0"))
+	}
+	if s.MinStringLen < 2 {
+		errs = append(errs, errors.New("static_analysis.min_string_len must be >= 2"))
+	}
+	if s.MaxStringOutputBytes <= 0 {
+		errs = append(errs, errors.New("static_analysis.max_string_output_bytes must be greater than 0"))
+	}
+	if s.PerArtifactTimeout <= 0 {
+		errs = append(errs, errors.New("static_analysis.per_artifact_timeout must be greater than 0"))
+	}
+	if s.MaxConcurrentAnalyzers <= 0 {
+		errs = append(errs, errors.New("static_analysis.max_concurrent_analyzers must be greater than 0"))
+	}
+	return errs
+}
+
+func validateDetonation(d DetonationConfig) []error {
+	var errs []error
+	if strings.TrimSpace(d.PolicyVersion) == "" {
+		errs = append(errs, errors.New("detonation.policy_version must not be empty"))
+	}
+	if d.MaxConcurrentJobs <= 0 {
+		errs = append(errs, errors.New("detonation.max_concurrent_jobs must be greater than 0"))
+	}
+	if d.DefaultTimeout <= 0 {
+		errs = append(errs, errors.New("detonation.default_timeout must be greater than 0"))
+	}
+	if d.MaxTimeout <= 0 || d.MaxTimeout < d.DefaultTimeout {
+		errs = append(errs, errors.New("detonation.max_timeout must be >= detonation.default_timeout"))
 	}
 	return errs
 }

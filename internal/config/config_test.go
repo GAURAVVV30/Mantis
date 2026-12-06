@@ -377,6 +377,21 @@ func TestValidationSecurityPolicies(t *testing.T) {
 			},
 			wantErr: "guest_extract.max_entry_bytes",
 		},
+		{
+			name: "reject static_analysis min_string_len below 2",
+			mutate: func(c *Config) {
+				c.StaticAnalysis.MinStringLen = 1
+			},
+			wantErr: "static_analysis.min_string_len",
+		},
+		{
+			name: "reject detonation max_timeout below default_timeout",
+			mutate: func(c *Config) {
+				c.Detonation.DefaultTimeout = 60 * 1e9
+				c.Detonation.MaxTimeout = 10 * 1e9
+			},
+			wantErr: "detonation.max_timeout",
+		},
 	}
 
 	for _, tc := range cases {
