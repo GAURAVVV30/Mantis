@@ -43,6 +43,8 @@ func (c Config) Validate() error {
 	errs = append(errs, validateAttack(c.Attack)...)
 	errs = append(errs, validateRisk(c.Risk)...)
 	errs = append(errs, validateReport(c.Report)...)
+	errs = append(errs, validateIntake(c.Intake)...)
+	errs = append(errs, validateGuestExtract(c.GuestExtract)...)
 
 	return errors.Join(errs...)
 }
@@ -151,6 +153,9 @@ func validateStorage(st StorageConfig) []error {
 	if err := validateDirPath("storage.report_dir", st.ReportDir); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validateDirPath("storage.intake_dir", st.IntakeDir); err != nil {
+		errs = append(errs, err)
+	}
 
 	if st.DataDir != "" && st.TempDir != "" && filepath.Clean(st.DataDir) == filepath.Clean(st.TempDir) {
 		errs = append(errs, errors.New("storage.data_dir and storage.temp_dir must not resolve to the same path"))
@@ -238,6 +243,12 @@ func validateStorage(st StorageConfig) []error {
 	}
 	if st.ReportDir != "" && st.EvidenceDir != "" && filepath.Clean(st.ReportDir) == filepath.Clean(st.EvidenceDir) {
 		errs = append(errs, errors.New("storage.report_dir and storage.evidence_dir must not resolve to the same path"))
+	}
+	if st.IntakeDir != "" && st.TempDir != "" && filepath.Clean(st.IntakeDir) == filepath.Clean(st.TempDir) {
+		errs = append(errs, errors.New("storage.intake_dir and storage.temp_dir must not resolve to the same path"))
+	}
+	if st.IntakeDir != "" && st.EvidenceDir != "" && filepath.Clean(st.IntakeDir) == filepath.Clean(st.EvidenceDir) {
+		errs = append(errs, errors.New("storage.intake_dir and storage.evidence_dir must not resolve to the same path"))
 	}
 
 	return errs
@@ -647,6 +658,68 @@ func validateReport(rep ReportConfig) []error {
 	}
 	if rep.MaxEventsSummary <= 0 {
 		errs = append(errs, errors.New("report.max_events_summary must be greater than 0"))
+	}
+	return errs
+}
+
+func validateIntake(in IntakeConfig) []error {
+	var errs []error
+	if in.MaxUploadBytes <= 0 {
+		errs = append(errs, errors.New("intake.max_upload_bytes must be greater than 0"))
+	}
+	if len(in.AllowedFormats) == 0 {
+		errs = append(errs, errors.New("intake.allowed_formats must not be empty"))
+	}
+	for _, f := range in.AllowedFormats {
+		switch strings.ToLower(strings.TrimSpace(f)) {
+		case "zip", "tar", "gzip":
+		default:
+			errs = append(errs, fmt.Errorf("intake.allowed_formats contains unsupported format %q", f))
+		}
+	}
+	if in.MaxArchiveEntries <= 0 {
+		errs = append(errs, errors.New("intake.max_archive_entries must be greater than 0"))
+	}
+	if in.MaxDeclaredUncompressedBytes <= 0 {
+		errs = append(errs, errors.New("intake.max_declared_uncompressed_bytes must be greater than 0"))
+	}
+	if in.TransferChunkBytes < 1024 {
+		errs = append(errs, errors.New("intake.transfer_chunk_bytes must be >= 1024"))
+	}
+	if in.TransferTimeout <= 0 {
+		errs = append(errs, errors.New("intake.transfer_timeout must be greater than 0"))
+	}
+	if in.MaxTransferRetries < 0 {
+		errs = append(errs, errors.New("intake.max_transfer_retries must be >= 0"))
+	}
+	return errs
+}
+
+func validateGuestExtract(g GuestExtractConfig) []error {
+	var errs []error
+	if g.MaxTotalExtractedBytes <= 0 {
+		errs = append(errs, errors.New("guest_extract.max_total_extracted_bytes must be greater than 0"))
+	}
+	if g.MaxEntryBytes <= 0 {
+		errs = append(errs, errors.New("guest_extract.max_entry_bytes must be greater than 0"))
+	}
+	if g.MaxEntryBytes > g.MaxTotalExtractedBytes {
+		errs = append(errs, errors.New("guest_extract.max_entry_bytes must be <= guest_extract.max_total_extracted_bytes"))
+	}
+	if g.MaxEntries <= 0 {
+		errs = append(errs, errors.New("guest_extract.max_entries must be greater than 0"))
+	}
+	if g.MaxDirectoryDepth <= 0 {
+		errs = append(errs, errors.New("guest_extract.max_directory_depth must be greater than 0"))
+	}
+	if g.MaxNestedDepth < 0 {
+		errs = append(errs, errors.New("guest_extract.max_nested_depth must be >= 0"))
+	}
+	if g.MaxNestedArchives < 0 {
+		errs = append(errs, errors.New("guest_extract.max_nested_archives must be >= 0"))
+	}
+	if g.ProcessingTimeout <= 0 {
+		errs = append(errs, errors.New("guest_extract.processing_timeout must be greater than 0"))
 	}
 	return errs
 }

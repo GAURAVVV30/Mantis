@@ -431,6 +431,7 @@ async function route() {
 
   try {
     if (parts[0] === 'dashboard' || parts[0] === '') await renderDashboard(signal);
+    else if (parts[0] === 'intake') await renderIntake(signal);
     else if (parts[0] === 'cases') await renderCases(signal);
     else if (parts[0] === 'case' && parts[1]) await renderCaseDetail(decodeURIComponent(parts[1]), signal);
     else if (parts[0] === 'sample' && parts[1]) await renderSampleDetail(decodeURIComponent(parts[1]), signal);
@@ -453,3 +454,40 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 window.addEventListener('DOMContentLoaded', route);
+
+async function renderIntake(signal) {
+  setActiveNav('intake');
+  const caseIn = el('input', { type: 'text', placeholder: 'Case ID (e.g. CASE-...)', 'aria-label': 'Case ID' });
+  const fileIn = el('input', { type: 'file', 'aria-label': 'Compressed archive file' });
+  const uploadBtn = el('button', { text: 'Upload Compressed Archive' });
+  const statusBox = el('div', { class: 'card' }, el('p', { class: 'muted', text: 'Uploaded archives are hashed and metadata-validated without host-side extraction.' }));
+
+  uploadBtn.addEventListener('click', async () => {
+    const cid = caseIn.value.trim();
+    const f = fileIn.files && fileIn.files[0];
+    if (!isSafeIdentifier(cid) || !f) {
+      statusBox.replaceChildren(el('p', { class: 'alert alert-err', text: 'Provide a valid Case ID and compressed archive file.' }));
+      return;
+    }
+    uploadBtn.disabled = true;
+    try {
+      const rec = await api.uploadArchive(cid, f);
+      announce(`Uploaded artifact ${rec.artifact_id}`);
+      statusBox.replaceChildren(
+        el('p', { class: 'badge badge-ok', text: `State: ${rec.state}` }),
+        el('p', { text: `Artifact: ${rec.artifact_id} | Evidence: ${rec.evidence_id} | Format: ${rec.archive ? rec.archive.format : 'unknown'} | SHA-256: ${rec.sha256}` }),
+      );
+    } catch (err) {
+      statusBox.replaceChildren(el('p', { class: 'alert alert-err', text: err.message }));
+    } finally {
+      uploadBtn.disabled = false;
+    }
+  });
+
+  clearAndRender([
+    el('h1', { text: 'Secure Archive Intake' }),
+    el('p', { class: 'muted', text: 'Host-side extraction is disabled. Supported formats: zip, tar, gzip.' }),
+    el('div', { class: 'toolbar' }, [caseIn, fileIn, uploadBtn]),
+    statusBox,
+  ]);
+}

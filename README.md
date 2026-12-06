@@ -20,6 +20,9 @@
 - **Stage 13 (Analyst Interface & Investigation Experience):** Verified (loopback `/api/v1/*` REST API + embedded offline ES2022 Web UI on `mantis serve`, strict CSP, `textContent`-only DOM; live browser E2E requires Node/Playwright)
 - **Stage 14 (Security Hardening & Adversarial Validation):** Verified (Stages 0–13 security audit, `F-14-001`–`F-14-004` remediations, adversarial regression suite; privileged KVM/netns/Ollama/browser E2E host-gated)
 - **Stage 15 (End-to-End Integration & Release):** Verified (full E2E & degradation tests, reproducible `make release` with `SHA256SUMS` & `sbom-modules.json`, [docs/release-notes.md](docs/release-notes.md); `RELEASE_READY_FOR_REVIEW`)
+- **Stage 16 (Architecture Gap Audit & Readiness):** Verified (read-only audit in `audit/`)
+- **Stage 17 (Secure Archive Intake & Controlled Guest Transfer):** Verified (`internal/intake`, metadata-only `zip`/`tar`/`gzip` validation without host extraction, authenticated `UDSGuestTransport`, `/api/v1/intake/*` APIs & `#intake` UI)
+- **Stage 18 (Secure Guest-Side Archive Processing):** Verified (`internal/guestextract`, bounded guest-only `zip`/`tar`/`gzip` extraction, decompression-bomb/traversal/symlink/collision guards, nested archive limits, UDS RPC & Stage 3 derived manifest provenance)
 
 See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
 

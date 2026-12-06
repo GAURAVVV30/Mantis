@@ -362,6 +362,21 @@ func TestValidationSecurityPolicies(t *testing.T) {
 			},
 			wantErr: "report.max_report_bytes",
 		},
+		{
+			name: "reject unsupported intake archive format",
+			mutate: func(c *Config) {
+				c.Intake.AllowedFormats = []string{"rar"}
+			},
+			wantErr: "intake.allowed_formats",
+		},
+		{
+			name: "reject guest_extract max_entry_bytes above max_total_extracted_bytes",
+			mutate: func(c *Config) {
+				c.GuestExtract.MaxEntryBytes = 1024
+				c.GuestExtract.MaxTotalExtractedBytes = 512
+			},
+			wantErr: "guest_extract.max_entry_bytes",
+		},
 	}
 
 	for _, tc := range cases {

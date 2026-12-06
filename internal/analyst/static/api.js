@@ -124,4 +124,18 @@ export const api = {
     if (!resp.ok) throw new APIError(`Failed to fetch XML (HTTP ${resp.status})`, resp.status);
     return resp.text();
   },
+  uploadArchive: async (caseId, file) => {
+    if (!isSafeIdentifier(caseId)) throw new APIError('Invalid case identifier', 400);
+    const form = new FormData();
+    form.append('case_id', caseId);
+    form.append('file', file);
+    const resp = await fetch('/api/v1/intake/upload', { method: 'POST', body: form });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new APIError(data.error || `Upload failed (HTTP ${resp.status})`, resp.status);
+    return data;
+  },
+  listArtifacts: (caseId, signal) => {
+    if (!isSafeIdentifier(caseId)) return Promise.reject(new APIError('Invalid case identifier', 400));
+    return requestJSON(`/api/v1/intake/artifacts?case_id=${encodeURIComponent(caseId)}`, { signal });
+  },
 };

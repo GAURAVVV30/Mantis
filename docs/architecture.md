@@ -234,3 +234,24 @@ Stage 13 adds a local-only, offline-first Analyst REST API and embedded Web UI s
 
 - `internal/analyst/server.go`: Exposes `/api/v1/*` endpoints (`dashboard`, `cases`, `samples`, `executions`, `evidence`, `telemetry`, `intel`, `attack`, `risk`, `ai`, `reports`) alongside `/healthz` and `/readyz`, applying strict CSP and `nosniff` headers.
 - `internal/analyst/static/`: Embedded zero-dependency HTML5/CSS/ES2022 modules (`index.html`, `styles.css`, `api.js`, `app.js`) implementing all 11 analyst views with `textContent`-only DOM construction, skip-links, ARIA live regions, and keyboard focus management.
+
+## 17. Stage 17 Secure Archive Intake & Controlled Guest Transfer Architecture
+
+Stage 17 adds bounded, metadata-only compressed archive intake and authenticated host-to-guest streaming transfer without host-side archive extraction:
+
+- `internal/intake/`:
+  - `model.go`: 10-state intake/transfer lifecycle (`RECEIVING` → `RECEIVED` → `VALIDATING` → `VALIDATED` | `REJECTED` → `TRANSFER_PENDING` → `TRANSFERRING` → `TRANSFER_VERIFIED` | `TRANSFER_FAILED` | `CANCELLED`), `ArtifactRecord`, `TransferRecord`, `AuditEvent`.
+  - `archive.go`: `ValidateArchiveFile` inspecting `zip` central directory, `tar` 512-byte USTAR headers, and `gzip` RFC 1952 header/trailer WITHOUT decompressing or extracting payload bytes on the host.
+  - `service.go`: `Service.UploadArchive` streaming uploads to private temp files, hashing SHA-256, committing `0400` storage via `sample.Store`, and registering `evidence.ClassRaw` (`archive_<format>`) in Stage 3.
+  - `transfer.go`: `GuestTransport` interface + `UDSGuestTransport` (authenticated UDS/vsock proxy separate from Firecracker management API), chunked streaming, bounded retries, and independent post-transfer SHA-256 + byte-count verification.
+- `internal/analyst/`: Exposes `/api/v1/intake/upload`, `/api/v1/intake/artifacts`, `/api/v1/intake/transfer`, `/api/v1/intake/transfers`, and the `#intake` Web UI view.
+
+## 18. Stage 18 Secure Guest-Side Archive Processing Architecture
+
+Stage 18 implements bounded, non-executing archive extraction strictly inside a disposable guest workspace (never imported into host-side ingestion):
+
+- `internal/guestextract/`:
+  - `model.go`: 11-state guest processing lifecycle (`RECEIVED` → `INTEGRITY_CHECK` → `INSPECTING` → `EXTRACTING` → `COMPLETE` | `PARTIAL` | `REJECTED` | `FAILED` | `CANCELLED` → `CLEANUP_PENDING` → `CLEANED`), `ExtractionPolicy`, `ExtractionManifest`, `ManifestEntry`, and log-injection sanitization (`SanitizeLogField`).
+  - `extractor.go`: `ExtractArchiveIntoWorkspace` verifying pre-extraction SHA-256/size, detecting format by content signature, rejecting traversal/absolute/symlink/hardlink/special-file/collision entries, enforcing streaming `MaxEntryBytes` and `MaxTotalExtractedBytes` (decompression-bomb defense), writing `0400` non-executable files via `O_NOFOLLOW`, and handling content-detected nested archives under `MaxNestedDepth`/`MaxNestedArchives` + hash cycle detection.
+  - `service.go` & `rpc.go`: Job-scoped workspace confinement, idempotent `CleanupWorkspace`, and authenticated UDS `RPCServer`/`RPCClient` (`ProcessArtifact`, `GetProcessingStatus`, `CancelProcessing`, `RetrieveManifest`).
+- `internal/intake/manifest.go`: `RegisterExtractionManifest` persisting guest manifests as Stage 3 `ClassDerived` (`guest_extraction_manifest`) evidence linked to the Stage 17 `ClassRaw` archive.

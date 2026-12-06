@@ -4,23 +4,25 @@ import "time"
 
 // Config holds orchestrator configuration values.
 type Config struct {
-	App        AppConfig        `yaml:"app"`
-	Server     ServerConfig     `yaml:"server"`
-	Logging    LoggingConfig    `yaml:"logging"`
-	Storage    StorageConfig    `yaml:"storage"`
-	Ingestion  IngestionConfig  `yaml:"ingestion"`
-	Evidence   EvidenceConfig   `yaml:"evidence"`
-	Sandbox    SandboxConfig    `yaml:"sandbox"`
-	Network    NetworkConfig    `yaml:"network"`
-	Execution  ExecutionConfig  `yaml:"execution"`
-	Telemetry  TelemetryConfig  `yaml:"telemetry"`
-	Processing ProcessingConfig `yaml:"processing"`
-	Intel      IntelConfig      `yaml:"intel"`
-	AI         AIConfig         `yaml:"ai"`
-	Attack     AttackConfig     `yaml:"attack"`
-	Risk       RiskConfig       `yaml:"risk"`
-	Report     ReportConfig     `yaml:"report"`
-	Security   SecurityConfig   `yaml:"security"`
+	App          AppConfig          `yaml:"app"`
+	Server       ServerConfig       `yaml:"server"`
+	Logging      LoggingConfig      `yaml:"logging"`
+	Storage      StorageConfig      `yaml:"storage"`
+	Ingestion    IngestionConfig    `yaml:"ingestion"`
+	Evidence     EvidenceConfig     `yaml:"evidence"`
+	Sandbox      SandboxConfig      `yaml:"sandbox"`
+	Network      NetworkConfig      `yaml:"network"`
+	Execution    ExecutionConfig    `yaml:"execution"`
+	Telemetry    TelemetryConfig    `yaml:"telemetry"`
+	Processing   ProcessingConfig   `yaml:"processing"`
+	Intel        IntelConfig        `yaml:"intel"`
+	AI           AIConfig           `yaml:"ai"`
+	Attack       AttackConfig       `yaml:"attack"`
+	Risk         RiskConfig         `yaml:"risk"`
+	Report       ReportConfig       `yaml:"report"`
+	Intake       IntakeConfig       `yaml:"intake"`
+	GuestExtract GuestExtractConfig `yaml:"guest_extract"`
+	Security     SecurityConfig     `yaml:"security"`
 }
 
 // AppConfig defines application identity and environment settings.
@@ -65,6 +67,7 @@ type StorageConfig struct {
 	AttackDir     string `yaml:"attack_dir"`
 	RiskDir       string `yaml:"risk_dir"`
 	ReportDir     string `yaml:"report_dir"`
+	IntakeDir     string `yaml:"intake_dir"`
 }
 
 // IngestionConfig defines Stage 2 sample ingestion limits and path policies.
@@ -210,6 +213,29 @@ type ReportConfig struct {
 	MaxEventsSummary int    `yaml:"max_events_summary"`
 }
 
+// IntakeConfig defines Stage 17 compressed archive intake and controlled guest transfer bounds.
+type IntakeConfig struct {
+	MaxUploadBytes               int64         `yaml:"max_upload_bytes"`
+	AllowedFormats               []string      `yaml:"allowed_formats"`
+	AllowEncrypted               bool          `yaml:"allow_encrypted"`
+	MaxArchiveEntries            int           `yaml:"max_archive_entries"`
+	MaxDeclaredUncompressedBytes int64         `yaml:"max_declared_uncompressed_bytes"`
+	TransferChunkBytes           int           `yaml:"transfer_chunk_bytes"`
+	TransferTimeout              time.Duration `yaml:"transfer_timeout"`
+	MaxTransferRetries           int           `yaml:"max_transfer_retries"`
+}
+
+// GuestExtractConfig defines Stage 18 hard resource limits enforced inside the disposable guest.
+type GuestExtractConfig struct {
+	MaxTotalExtractedBytes int64         `yaml:"max_total_extracted_bytes"`
+	MaxEntryBytes          int64         `yaml:"max_entry_bytes"`
+	MaxEntries             int           `yaml:"max_entries"`
+	MaxDirectoryDepth      int           `yaml:"max_directory_depth"`
+	MaxNestedDepth         int           `yaml:"max_nested_depth"`
+	MaxNestedArchives      int           `yaml:"max_nested_archives"`
+	ProcessingTimeout      time.Duration `yaml:"processing_timeout"`
+}
+
 // SecurityConfig defines Stage 1 foundational security policies.
 type SecurityConfig struct {
 	OfflineMode               bool `yaml:"offline_mode"`
@@ -254,6 +280,7 @@ func Default() Config {
 			AttackDir:     "./data/attack",
 			RiskDir:       "./data/risk",
 			ReportDir:     "./data/reports",
+			IntakeDir:     "./data/intake",
 		},
 		Ingestion: IngestionConfig{
 			MaxSampleBytes:    100 << 20, // 100 MiB
@@ -373,6 +400,25 @@ func Default() Config {
 			MaxReportBytes:   16 << 20, // 16 MiB
 			MaxFindings:      256,
 			MaxEventsSummary: 500,
+		},
+		Intake: IntakeConfig{
+			MaxUploadBytes:               50 << 20, // 50 MiB
+			AllowedFormats:               []string{"zip", "tar", "gzip"},
+			AllowEncrypted:               false,
+			MaxArchiveEntries:            4096,
+			MaxDeclaredUncompressedBytes: 512 << 20, // 512 MiB
+			TransferChunkBytes:           32 * 1024,
+			TransferTimeout:              30 * time.Second,
+			MaxTransferRetries:           2,
+		},
+		GuestExtract: GuestExtractConfig{
+			MaxTotalExtractedBytes: 256 << 20, // 256 MiB
+			MaxEntryBytes:          64 << 20,  // 64 MiB
+			MaxEntries:             4096,
+			MaxDirectoryDepth:      16,
+			MaxNestedDepth:         3,
+			MaxNestedArchives:      16,
+			ProcessingTimeout:      60 * time.Second,
 		},
 		Security: SecurityConfig{
 			OfflineMode:               true,

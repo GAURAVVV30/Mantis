@@ -74,6 +74,9 @@ func Load(path string, getenv func(string) string) (Config, error) {
 		if cfg.Storage.ReportDir == def.Storage.ReportDir {
 			cfg.Storage.ReportDir = filepath.Join(cfg.Storage.DataDir, "reports")
 		}
+		if cfg.Storage.IntakeDir == def.Storage.IntakeDir {
+			cfg.Storage.IntakeDir = filepath.Join(cfg.Storage.DataDir, "intake")
+		}
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -204,6 +207,9 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := strings.TrimSpace(getenv("MANTIS_REPORT_DIR")); v != "" {
 		cfg.Storage.ReportDir = v
+	}
+	if v := strings.TrimSpace(getenv("MANTIS_INTAKE_DIR")); v != "" {
+		cfg.Storage.IntakeDir = v
 	}
 
 	if err := applyInt64Env(getenv, "MANTIS_MAX_SAMPLE_BYTES", &cfg.Ingestion.MaxSampleBytes); err != nil {
@@ -452,6 +458,44 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 		return err
 	}
 	if err := applyIntEnv(getenv, "MANTIS_REPORT_MAX_EVENTS_SUMMARY", &cfg.Report.MaxEventsSummary); err != nil {
+		return err
+	}
+
+	if err := applyInt64Env(getenv, "MANTIS_INTAKE_MAX_UPLOAD_BYTES", &cfg.Intake.MaxUploadBytes); err != nil {
+		return err
+	}
+	if err := applyBoolEnv(getenv, "MANTIS_INTAKE_ALLOW_ENCRYPTED", &cfg.Intake.AllowEncrypted); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_INTAKE_MAX_ARCHIVE_ENTRIES", &cfg.Intake.MaxArchiveEntries); err != nil {
+		return err
+	}
+	if err := applyInt64Env(getenv, "MANTIS_INTAKE_MAX_DECLARED_UNCOMPRESSED_BYTES", &cfg.Intake.MaxDeclaredUncompressedBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_INTAKE_TRANSFER_CHUNK_BYTES", &cfg.Intake.TransferChunkBytes); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_INTAKE_TRANSFER_TIMEOUT", &cfg.Intake.TransferTimeout); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_INTAKE_MAX_TRANSFER_RETRIES", &cfg.Intake.MaxTransferRetries); err != nil {
+		return err
+	}
+
+	if err := applyInt64Env(getenv, "MANTIS_GUEST_EXTRACT_MAX_TOTAL_BYTES", &cfg.GuestExtract.MaxTotalExtractedBytes); err != nil {
+		return err
+	}
+	if err := applyInt64Env(getenv, "MANTIS_GUEST_EXTRACT_MAX_ENTRY_BYTES", &cfg.GuestExtract.MaxEntryBytes); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_GUEST_EXTRACT_MAX_ENTRIES", &cfg.GuestExtract.MaxEntries); err != nil {
+		return err
+	}
+	if err := applyIntEnv(getenv, "MANTIS_GUEST_EXTRACT_MAX_NESTED_DEPTH", &cfg.GuestExtract.MaxNestedDepth); err != nil {
+		return err
+	}
+	if err := applyDurationEnv(getenv, "MANTIS_GUEST_EXTRACT_TIMEOUT", &cfg.GuestExtract.ProcessingTimeout); err != nil {
 		return err
 	}
 

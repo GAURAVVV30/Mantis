@@ -23,10 +23,12 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/evidence"
 	"github.com/GAURAVVV30/Mantis/internal/execution"
 	"github.com/GAURAVVV30/Mantis/internal/health"
+	"github.com/GAURAVVV30/Mantis/internal/intake"
 	"github.com/GAURAVVV30/Mantis/internal/intel"
 	"github.com/GAURAVVV30/Mantis/internal/interfaces"
 	"github.com/GAURAVVV30/Mantis/internal/report"
 	"github.com/GAURAVVV30/Mantis/internal/risk"
+	"github.com/GAURAVVV30/Mantis/internal/sample"
 )
 
 //go:embed static/*
@@ -52,6 +54,7 @@ type Server struct {
 	attackMapper *attack.Mapper
 	riskAssessor *risk.Assessor
 	reportGen    *report.Generator
+	intakeSvc    *intake.Service
 	genMu        sync.Mutex
 	mux          *http.ServeMux
 }
@@ -93,6 +96,14 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 	if err != nil {
 		return nil, err
 	}
+	sampleStore, err := sample.NewStore(cfg.Storage.SamplesDir, cfg.Storage.TempDir, cfg.Intake.MaxUploadBytes, false)
+	if err != nil {
+		return nil, err
+	}
+	intakeSvc, err := intake.NewService(cfg, nil, sampleStore, caseMgr, evStore)
+	if err != nil {
+		return nil, err
+	}
 
 	s := &Server{
 		cfg:          cfg,
@@ -106,6 +117,7 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 		attackMapper: attackMapper,
 		riskAssessor: riskAssessor,
 		reportGen:    reportGen,
+		intakeSvc:    intakeSvc,
 		mux:          http.NewServeMux(),
 	}
 	s.routes()
@@ -154,6 +166,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/reports", s.handleReports)
 	s.mux.HandleFunc("/api/v1/reports/generate", s.handleReportGenerate)
 	s.mux.HandleFunc("/api/v1/reports/", s.handleReportDetailOrAction)
+	s.mux.HandleFunc("/api/v1/intake/upload", s.handleIntakeUpload)
+	s.mux.HandleFunc("/api/v1/intake/artifacts", s.handleIntakeArtifacts)
+	s.mux.HandleFunc("/api/v1/intake/artifacts/", s.handleIntakeArtifactDetail)
+	s.mux.HandleFunc("/api/v1/intake/transfer", s.handleIntakeTransfer)
+	s.mux.HandleFunc("/api/v1/intake/transfers", s.handleIntakeTransfers)
+	s.mux.HandleFunc("/api/v1/intake/transfers/", s.handleIntakeTransferDetail)
 
 	sub, err := fs.Sub(staticFS, "static")
 	if err == nil {
@@ -776,3 +794,178 @@ func slicePage[T any](items []T, offset, limit int) []T {
 
 var _ = context.Canceled
 var _ = errors.New
+
+func (s *Server) handleIntakeUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.Intake.MaxUploadBytes+64*1024)
+
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	var caseID, filename string
+	var reader interface{ Read([]byte) (int, error) }
+
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		mr, err := r.MultipartReader()
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid multipart upload")
+			return
+		}
+		for {
+			part, err := mr.NextPart()
+			if err != nil {
+				break
+			}
+			if part.FormName() == "case_id" {
+				buf := make([]byte, 256)
+				n, _ := part.Read(buf)
+				caseID = strings.TrimSpace(string(buf[:n]))
+				_ = part.Close()
+			} else if part.FormName() == "file" {
+				filename = part.FileName()
+				reader = part
+				break
+			} else {
+				_ = part.Close()
+			}
+		}
+	} else {
+		caseID = strings.TrimSpace(r.Header.Get("X-Case-Id"))
+		filename = strings.TrimSpace(r.Header.Get("X-Filename"))
+		reader = r.Body
+	}
+
+	if hasUnsafeID(caseID) || reader == nil {
+		writeErr(w, http.StatusBadRequest, "valid case_id and archive file are required")
+		return
+	}
+
+	rec, err := s.intakeSvc.UploadArchive(r.Context(), intake.UploadRequest{
+		CaseID:   caseID,
+		Filename: filename,
+		Analyst:  "analyst",
+		Reader:   reader,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "archive upload rejected: validation or storage policy failed")
+		return
+	}
+	writeJSON(w, http.StatusCreated, rec)
+}
+
+func (s *Server) handleIntakeArtifacts(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	caseID := strings.TrimSpace(r.URL.Query().Get("case_id"))
+	if hasUnsafeID(caseID) {
+		writeErr(w, http.StatusBadRequest, "valid case_id query parameter is required")
+		return
+	}
+	items, err := s.intakeSvc.ListArtifactsByCase(r.Context(), caseID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to list artifacts")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"artifacts": items})
+}
+
+func (s *Server) handleIntakeArtifactDetail(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/intake/artifacts/")
+	if hasUnsafeID(id) {
+		writeErr(w, http.StatusBadRequest, "invalid artifact_id")
+		return
+	}
+	rec, err := s.intakeSvc.GetArtifact(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "artifact not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleIntakeTransfer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	if ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))); !strings.HasPrefix(ct, "application/json") {
+		writeErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		return
+	}
+	var req struct {
+		CaseID      string `json:"case_id"`
+		ArtifactID  string `json:"artifact_id"`
+		ExecutionID string `json:"execution_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON request body")
+		return
+	}
+	if hasUnsafeID(req.CaseID) || hasUnsafeID(req.ArtifactID) || hasUnsafeID(req.ExecutionID) {
+		writeErr(w, http.StatusBadRequest, "invalid case_id, artifact_id, or execution_id")
+		return
+	}
+
+	sockPath := filepath.Join(filepath.Clean(s.cfg.Storage.RuntimeDir), "instances", req.ExecutionID, "transfer.sock")
+	tr, err := s.intakeSvc.InitiateTransfer(r.Context(), intake.TransferRequest{
+		CaseID:      req.CaseID,
+		ArtifactID:  req.ArtifactID,
+		ExecutionID: req.ExecutionID,
+		Analyst:     "analyst",
+		Transport:   &intake.UDSGuestTransport{SocketPath: sockPath},
+	})
+	if err != nil {
+		if errors.Is(err, intake.ErrTransferUnauthorized) {
+			writeErr(w, http.StatusForbidden, "transfer unauthorized")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "guest transfer failed or endpoint unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, tr)
+}
+
+func (s *Server) handleIntakeTransfers(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	caseID := strings.TrimSpace(r.URL.Query().Get("case_id"))
+	if hasUnsafeID(caseID) {
+		writeErr(w, http.StatusBadRequest, "valid case_id query parameter is required")
+		return
+	}
+	items, err := s.intakeSvc.ListTransfersByCase(r.Context(), caseID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to list transfers")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"transfers": items})
+}
+
+func (s *Server) handleIntakeTransferDetail(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/intake/transfers/")
+	if hasUnsafeID(id) {
+		writeErr(w, http.StatusBadRequest, "invalid transfer_id")
+		return
+	}
+	tr, err := s.intakeSvc.GetTransfer(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "transfer not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, tr)
+}
