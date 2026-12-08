@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/GAURAVVV30/Mantis/internal/config"
 )
@@ -127,6 +128,11 @@ func (b *OllamaBackend) ChatWithTools(ctx context.Context, req ChatRequest) (Cha
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return ChatResponse{}, fmt.Errorf("decode ollama /api/chat response: %w", err)
 	}
+	if strings.TrimSpace(out.Model) != "" {
+		if err := ValidateModelPolicy(out.Model); err != nil {
+			return ChatResponse{}, err
+		}
+	}
 	return out, nil
 }
 
@@ -184,4 +190,172 @@ func PreflightCheck(ctx context.Context, b Backend, model, storageDir string, mi
 		rep.Detail = fmt.Sprintf("model %s missing locally; run '%s' (free_disk=%dGB, min_required=%dGB)", model, rep.PullCommand, rep.FreeDiskGB, minDiskGB)
 	}
 	return rep
+}
+
+// IdentityReport captures Stage 30 exact Ollama model identity and digest verification.
+type IdentityReport struct {
+	Endpoint       string `json:"endpoint"`
+	Model          string `json:"model"`
+	State          string `json:"state"` // OLLAMA_UNAVAILABLE, MODEL_NOT_INSTALLED, MODEL_IDENTITY_UNVERIFIABLE, MODEL_VERIFIED, MODEL_POLICY_VIOLATION
+	RuntimeVersion string `json:"runtime_version,omitempty"`
+	Digest         string `json:"digest,omitempty"`
+	SizeBytes      int64  `json:"size_bytes,omitempty"`
+	Family         string `json:"family,omitempty"`
+	Verified       bool   `json:"verified"`
+	Detail         string `json:"detail"`
+}
+
+// VerifyOllamaIdentity checks exact model tag presence and digest metadata in Ollama without pulling.
+func VerifyOllamaIdentity(ctx context.Context, b Backend, model string) IdentityReport {
+	rep := IdentityReport{Model: model, State: "OLLAMA_UNAVAILABLE"}
+	if err := ValidateModelPolicy(model); err != nil {
+		rep.State = "MODEL_POLICY_VIOLATION"
+		rep.Detail = err.Error()
+		return rep
+	}
+	if b == nil {
+		rep.Detail = "AI backend not configured"
+		return rep
+	}
+	rep.Endpoint = b.Endpoint()
+	models, err := b.ListModels(ctx)
+	if err != nil {
+		rep.Detail = err.Error()
+		return rep
+	}
+	// Best-effort runtime version lookup for OllamaBackend
+	if ob, ok := b.(*OllamaBackend); ok {
+		rep.RuntimeVersion = ob.fetchVersion(ctx)
+	}
+	for _, m := range models {
+		if m.Name == config.ApprovedGraniteModel {
+			rep.Digest = strings.TrimSpace(m.Version)
+			rep.SizeBytes = m.SizeBytes
+			rep.Family = m.Family
+			if rep.Digest == "" {
+				rep.State = "MODEL_IDENTITY_UNVERIFIABLE"
+				rep.Detail = fmt.Sprintf("model %s present but digest metadata missing", m.Name)
+				return rep
+			}
+			rep.State = "MODEL_VERIFIED"
+			rep.Verified = true
+			rep.Detail = fmt.Sprintf("model %s verified (digest=%s)", m.Name, rep.Digest)
+			return rep
+		}
+	}
+	rep.State = "MODEL_NOT_INSTALLED"
+	rep.Detail = fmt.Sprintf("approved model %s not installed in Ollama; run 'ollama pull %s' after operator approval", config.ApprovedGraniteModel, config.ApprovedGraniteModel)
+	return rep
+}
+
+func (b *OllamaBackend) fetchVersion(ctx context.Context) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.endpoint+"/api/version", nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var v struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&v); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v.Version)
+}
+
+// InferenceProbeResult captures a controlled bounded inference test on granite4.1:3b.
+type InferenceProbeResult struct {
+	Model          string `json:"model"`
+	State          string `json:"state"` // GRANITE_ACTIVE, INFERENCE_FAILED, MODEL_POLICY_VIOLATION, MODEL_IDENTITY_UNVERIFIABLE, MODEL_NOT_INSTALLED, OLLAMA_UNAVAILABLE
+	Digest         string `json:"digest,omitempty"`
+	RuntimeVersion string `json:"runtime_version,omitempty"`
+	LatencyMS      int64  `json:"latency_ms"`
+	OutputBytes    int    `json:"output_bytes"`
+	Redacted       bool   `json:"redacted"`
+	Detail         string `json:"detail"`
+}
+
+// ProbeGraniteInference executes a harmless bounded inference probe against granite4.1:3b.
+func ProbeGraniteInference(ctx context.Context, b Backend, model string, timeout time.Duration) InferenceProbeResult {
+	idRep := VerifyOllamaIdentity(ctx, b, model)
+	if !idRep.Verified {
+		return InferenceProbeResult{
+			Model:          model,
+			State:          idRep.State,
+			RuntimeVersion: idRep.RuntimeVersion,
+			Digest:         idRep.Digest,
+			Redacted:       true,
+			Detail:         idRep.Detail,
+		}
+	}
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	pCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	start := time.Now()
+	resp, err := b.Generate(pCtx, GenerateRequest{
+		Model:            config.ApprovedGraniteModel,
+		SystemPrompt:     "Respond only with valid JSON.",
+		UserPrompt:       `Return {"status":"ok"}`,
+		Temperature:      0,
+		MaxContextTokens: 512,
+		MaxResponseBytes: 2048,
+	})
+	lat := time.Since(start).Milliseconds()
+	if err != nil {
+		state := "INFERENCE_FAILED"
+		if errors.Is(err, ErrModelPolicyViolation) {
+			state = "MODEL_POLICY_VIOLATION"
+		}
+		return InferenceProbeResult{
+			Model:          model,
+			State:          state,
+			Digest:         idRep.Digest,
+			RuntimeVersion: idRep.RuntimeVersion,
+			LatencyMS:      lat,
+			Redacted:       true,
+			Detail:         err.Error(),
+		}
+	}
+	if resp.Model != config.ApprovedGraniteModel {
+		return InferenceProbeResult{
+			Model:          model,
+			State:          "MODEL_POLICY_VIOLATION",
+			Digest:         idRep.Digest,
+			RuntimeVersion: idRep.RuntimeVersion,
+			LatencyMS:      lat,
+			Redacted:       true,
+			Detail:         fmt.Sprintf("MODEL_POLICY_VIOLATION: server returned model %q instead of %q", resp.Model, config.ApprovedGraniteModel),
+		}
+	}
+	if strings.TrimSpace(resp.RawOutput) == "" {
+		return InferenceProbeResult{
+			Model:          model,
+			State:          "INFERENCE_FAILED",
+			Digest:         idRep.Digest,
+			RuntimeVersion: idRep.RuntimeVersion,
+			LatencyMS:      lat,
+			Redacted:       true,
+			Detail:         "empty inference output",
+		}
+	}
+	return InferenceProbeResult{
+		Model:          config.ApprovedGraniteModel,
+		State:          "GRANITE_ACTIVE",
+		Digest:         idRep.Digest,
+		RuntimeVersion: idRep.RuntimeVersion,
+		LatencyMS:      lat,
+		OutputBytes:    len(resp.RawOutput),
+		Redacted:       true,
+		Detail:         "granite4.1:3b identity and bounded inference verified",
+	}
 }

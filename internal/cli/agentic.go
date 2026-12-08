@@ -316,3 +316,61 @@ func runStage29(ctx context.Context, args []string, stdout, stderr io.Writer, ge
 	_ = enc.Encode(rep)
 	return 0
 }
+
+func runStage30(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis stage30 <acceptance|diagnostics|model|rag|sandbox|network|cti|e2e> [--json|--human]")
+		return 2
+	}
+	sub := args[0]
+	human := false
+	for _, a := range args[1:] {
+		if a == "--human" {
+			human = true
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage30(ctx, cfg, getenv, buildVersion)
+	var filterComp string
+	switch sub {
+	case "acceptance":
+	case "diagnostics":
+		filterComp = "gpu_and_resources"
+	case "model":
+		filterComp = "ollama_granite_runtime"
+	case "rag":
+		filterComp = "rag_validation"
+	case "sandbox":
+		filterComp = "firecracker_sandbox"
+	case "network":
+		filterComp = "network_deception"
+	case "cti":
+		filterComp = "cti_integration"
+	case "e2e":
+		filterComp = "benign_e2e_pipeline"
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage30 subcommand %q\n", sub)
+		return 2
+	}
+	if filterComp != "" {
+		var filtered []acceptance.Stage30Component
+		for _, c := range rep.Components {
+			if c.Component == filterComp {
+				filtered = append(filtered, c)
+			}
+		}
+		rep.Components = filtered
+	}
+	if human {
+		_, _ = io.WriteString(stdout, acceptance.FormatStage30Human(rep))
+		return 0
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	return 0
+}

@@ -89,6 +89,7 @@ Commands:
   stage27 acceptance          Run passive Stage 27 operational acceptance diagnostics
   stage28 acceptance          Run passive Stage 28 operational acceptance & model policy diagnostics
   stage29 acceptance          Run passive Stage 29 operational acceptance diagnostics
+  stage30 acceptance          Run passive Stage 30 live-readiness & reproducible acceptance
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -189,6 +190,8 @@ func Execute(
 		return runStage28(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "stage29":
 		return runStage29(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "stage30":
+		return runStage30(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

@@ -209,6 +209,11 @@ func (b *OllamaBackend) Generate(ctx context.Context, req GenerateRequest) (Gene
 	if err := json.Unmarshal(respBytes, &decoded); err != nil {
 		return GenerateResponse{}, fmt.Errorf("decode ollama /api/chat response: %w", err)
 	}
+	if strings.TrimSpace(decoded.Model) != "" {
+		if err := ValidateModelPolicy(decoded.Model); err != nil {
+			return GenerateResponse{}, err
+		}
+	}
 	return GenerateResponse{
 		Model:      decoded.Model,
 		RawOutput:  decoded.Message.Content,
