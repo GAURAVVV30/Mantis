@@ -117,6 +117,7 @@ func (b *OllamaBackend) ChatWithTools(ctx context.Context, req ChatRequest) (Cha
 type ModelPreflightReport struct {
 	Endpoint        string `json:"endpoint"`
 	Model           string `json:"model"`
+	ExecutionMode   string `json:"execution_mode"` // GRANITE_ACTIVE, OLLAMA_UNAVAILABLE, MODEL_NOT_INSTALLED, MODEL_LOAD_FAILED
 	OllamaReachable bool   `json:"ollama_reachable"`
 	ModelAvailable  bool   `json:"model_available"`
 	FreeDiskGB      uint64 `json:"free_disk_gb"`
@@ -127,7 +128,8 @@ type ModelPreflightReport struct {
 // PreflightCheck verifies Ollama availability, model presence, and free disk space without downloading.
 func PreflightCheck(ctx context.Context, b Backend, model, storageDir string, minDiskGB uint64) ModelPreflightReport {
 	rep := ModelPreflightReport{
-		Model: model,
+		Model:         model,
+		ExecutionMode: "OLLAMA_UNAVAILABLE",
 	}
 	if b != nil {
 		rep.Endpoint = b.Endpoint()
@@ -147,13 +149,16 @@ func PreflightCheck(ctx context.Context, b Backend, model, storageDir string, mi
 	rep.OllamaReachable = avail
 	rep.ModelAvailable = loaded
 	if loaded {
+		rep.ExecutionMode = "GRANITE_ACTIVE"
 		rep.Detail = fmt.Sprintf("model %s available (version=%s)", model, ver)
 		return rep
 	}
 	rep.PullCommand = "ollama pull " + model
 	if !avail {
+		rep.ExecutionMode = "OLLAMA_UNAVAILABLE"
 		rep.Detail = fmt.Sprintf("Ollama unreachable (%s); start with 'ollama serve' and pull model manually if disk >= %dGB", msg, minDiskGB)
 	} else {
+		rep.ExecutionMode = "MODEL_NOT_INSTALLED"
 		rep.Detail = fmt.Sprintf("model %s missing locally; run '%s' (free_disk=%dGB, min_required=%dGB)", model, rep.PullCommand, rep.FreeDiskGB, minDiskGB)
 	}
 	return rep

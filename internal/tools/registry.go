@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/GAURAVVV30/Mantis/internal/attack"
@@ -653,12 +655,23 @@ func confineToApprovedRoots(roots []string, candidate string) (string, error) {
 }
 
 func verifyFileSHA256(path, expectedHex string) error {
-	b, err := os.ReadFile(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(b)
-	got := hex.EncodeToString(sum[:])
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("%w: target is not a regular file", ErrUnsafePath)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, 128<<20)); err != nil {
+		return err
+	}
+	got := hex.EncodeToString(h.Sum(nil))
 	if !strings.EqualFold(got, strings.TrimSpace(expectedHex)) {
 		return fmt.Errorf("%w: expected %s got %s", ErrHashMismatch, expectedHex, got)
 	}

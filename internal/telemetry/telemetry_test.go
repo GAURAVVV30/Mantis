@@ -128,8 +128,11 @@ func TestSessionLifecycleGuestTransportAndEvidence(t *testing.T) {
 	// 3. Unknown command -> rejected_malformed.
 	bCmd, _ := json.Marshal(GuestFrame{AuthToken: token, MessageType: "run_cmd", Category: "process", EventType: "exec"})
 	_, _ = conn.Write(append(bCmd, '\n'))
-	// 4. Oversized frame -> rejected_oversized (closes conn).
+	// 4. Oversized frame -> rejected_oversized (server closes conn deterministically after recording rejection).
 	_, _ = conn.Write([]byte(strings.Repeat("A", 600) + "\n"))
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var eofBuf [1]byte
+	_, _ = conn.Read(eofBuf[:]) // blocks until server handleConn processes all 4 frames and closes conn
 	_ = conn.Close()
 
 	// Reconnect and send valid authenticated guest frame.

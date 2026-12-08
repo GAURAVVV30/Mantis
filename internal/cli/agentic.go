@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GAURAVVV30/Mantis/internal/acceptance"
 	"github.com/GAURAVVV30/Mantis/internal/agent"
 	"github.com/GAURAVVV30/Mantis/internal/ai"
 	"github.com/GAURAVVV30/Mantis/internal/cases"
@@ -263,4 +264,21 @@ func runKnowledge(ctx context.Context, args []string, stdout, stderr io.Writer, 
 		_, _ = fmt.Fprintf(stderr, "unknown knowledge subcommand %q\n", args[0])
 		return 2
 	}
+}
+
+func runStage27(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	if len(args) == 0 || args[0] != "acceptance" {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis stage27 acceptance [--json]")
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.Evaluate(ctx, cfg, getenv)
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	return 0
 }

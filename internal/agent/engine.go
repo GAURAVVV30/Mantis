@@ -215,10 +215,11 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 		})
 		if err != nil {
 			if iter == 0 {
-				// Graceful local fallback when Ollama/Granite is offline
-				e.runDeterministicFallback(runCtx, execCtx, rec, "granite/ollama unavailable: "+err.Error())
+				// Graceful local fallback when Ollama/Granite is offline or model missing
+				e.runDeterministicFallback(runCtx, execCtx, rec, classifyLLMError(err))
 				break
 			}
+			rec.ExecutionMode = "INFERENCE_FAILED"
 			rec.State = StateFailed
 			rec.StopReason = "granite chat error: " + err.Error()
 			break
@@ -330,6 +331,20 @@ func (e *Engine) runDeterministicFallback(ctx context.Context, execCtx tools.Exe
 	rec.FinalAssessment = "LLM_UNAVAILABLE — deterministic fallback used: offline static/YARA triage completed."
 	rec.StopReason = "deterministic_fallback_ollama_unavailable"
 	rec.State = StateComplete
+}
+
+func classifyLLMError(err error) string {
+	low := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(low, "status 404") || strings.Contains(low, "not found"):
+		return "MODEL_NOT_INSTALLED: " + err.Error()
+	case strings.Contains(low, "connection refused") || strings.Contains(low, "dial tcp"):
+		return "OLLAMA_UNAVAILABLE: " + err.Error()
+	case strings.Contains(low, "decode") || strings.Contains(low, "status 5"):
+		return "INFERENCE_FAILED: " + err.Error()
+	default:
+		return "OLLAMA_UNAVAILABLE: " + err.Error()
+	}
 }
 
 func redactSecrets(s string) string {

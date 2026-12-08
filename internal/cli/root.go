@@ -86,6 +86,7 @@ Commands:
   investigation               Inspect or cancel an agentic investigation
   analyze                     Run bounded static, memory, or PCAP forensic analysis
   knowledge                   Manage local threat intelligence acquisition & hybrid RAG
+  stage27 acceptance          Run passive Stage 27 operational acceptance diagnostics
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -180,6 +181,8 @@ func Execute(
 		return runAnalyze(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "knowledge":
 		return runKnowledge(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "stage27":
+		return runStage27(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2
