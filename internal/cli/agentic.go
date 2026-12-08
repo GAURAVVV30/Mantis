@@ -713,3 +713,386 @@ Exit Codes:
 	}
 	return 0
 }
+
+func runStage35(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	const s35Usage = `Usage: mantis stage35 <subcommand> [flags]
+
+Subcommands:
+  acceptance    Full Stage 35 Firecracker runtime & guest telemetry acceptance
+  runtime       Offline Firecracker runtime lifecycle & artifact verification
+  telemetry     Offline guest telemetry integrity & evidence graph ingestion
+  readiness     Passive Firecracker/Jailer/KVM host readiness check
+
+Flags:
+  --offline     Run deterministic offline checks only (mode=offline)
+  --live        Require live Firecracker runtime validation (exit 1 if blocked)
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+
+Exit Codes:
+  0  Completed successfully
+  1  Validation failed or --live requested while runtime blocked
+  2  Invalid usage or unknown subcommand
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s35Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s35Usage)
+		return 0
+	}
+	sub := args[0]
+	ragMode := acceptance.RAGModeAuto
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--offline":
+			ragMode = acceptance.RAGModeOffline
+		case "--live":
+			ragMode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s35Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage35 flag %q\n\n%s", a, s35Usage)
+			return 2
+		}
+	}
+	if sub != "acceptance" && sub != "runtime" && sub != "telemetry" && sub != "readiness" {
+		_, _ = fmt.Fprintf(stderr, "unknown stage35 subcommand %q\n\n%s", sub, s35Usage)
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage35(ctx, cfg, getenv, buildVersion, acceptance.RAGValidationOptions{Mode: ragMode})
+	if human {
+		_, _ = io.WriteString(stdout, acceptance.FormatStage35Human(rep))
+	} else {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+	}
+	if rep.OverallStatus == acceptance.StatusFail {
+		return 1
+	}
+	if ragMode == acceptance.RAGModeLive && !rep.LiveValidated {
+		return 1
+	}
+	return 0
+}
+
+func runStage36(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	const s36Usage = `Usage: mantis stage36 <subcommand> [flags]
+
+Subcommands:
+  readiness     Read-only host/Firecracker/Jailer/KVM/INetSim prerequisite check
+  plan          Dry-run provisioning plan without host mutations
+  acceptance    Run Stage 36 benign microVM acceptance (--offline or --live)
+  cleanup       Scoped cleanup for a known run (--run <run-id>)
+  report        Emit persisted Stage 36 report (--run <run-id>)
+
+Flags:
+  --offline     Run deterministic offline/mocked lifecycle (live_validated=false)
+  --live        Attempt live Firecracker acceptance (blocked if unprovisioned)
+  --case <id>   Case ID for acceptance
+  --run <id>    Run ID for acceptance, cleanup, or report
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s36Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s36Usage)
+		return 0
+	}
+	sub := args[0]
+	mode := acceptance.RAGModeOffline
+	human := false
+	var caseID, runID string
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--offline":
+			mode = acceptance.RAGModeOffline
+		case "--live":
+			mode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--case":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s36Usage)
+				return 2
+			}
+			i++
+			caseID = args[i]
+		case "--run":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s36Usage)
+				return 2
+			}
+			i++
+			runID = args[i]
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s36Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage36 flag %q\n\n%s", args[i], s36Usage)
+			return 2
+		}
+	}
+
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	reportDir := filepath.Join(cfg.Storage.RuntimeDir, "stage36-reports")
+
+	switch sub {
+	case "readiness":
+		_ = enc.Encode(acceptance.AssessStage36Readiness(ctx, cfg))
+		return 0
+	case "plan":
+		_ = enc.Encode(acceptance.BuildStage36Plan())
+		return 0
+	case "acceptance":
+		rep := acceptance.EvaluateStage36(ctx, cfg, caseID, runID, mode)
+		_ = acceptance.SaveStage36Report(reportDir, rep)
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage36Human(rep))
+		} else {
+			_ = enc.Encode(rep)
+		}
+		if rep.OverallStatus == acceptance.StatusFail {
+			return 1
+		}
+		if mode == acceptance.RAGModeLive && !rep.LiveValidated {
+			return 1
+		}
+		return 0
+	case "cleanup":
+		if runID == "" {
+			_, _ = fmt.Fprintln(stderr, "--run <run-id> is required for cleanup")
+			return 2
+		}
+		if err := acceptance.CleanupStage36Run(cfg.Storage.RuntimeDir, runID); err != nil {
+			_, _ = fmt.Fprintf(stderr, "cleanup error: %v\n", err)
+			return 1
+		}
+		_ = enc.Encode(map[string]any{"run_id": runID, "cleanup": "PASS"})
+		return 0
+	case "report":
+		if runID == "" {
+			_, _ = fmt.Fprintln(stderr, "--run <run-id> is required for report")
+			return 2
+		}
+		rep, err := acceptance.LoadStage36Report(reportDir, runID)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "report error: %v\n", err)
+			return 1
+		}
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage36Human(rep))
+		} else {
+			_ = enc.Encode(rep)
+		}
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage36 subcommand %q\n\n%s", sub, s36Usage)
+		return 2
+	}
+}
+
+func runStage36_1(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	const s361Usage = `Usage: mantis stage36.1 <subcommand> [flags]
+
+Subcommands:
+  preflight     Read-only kernel/rootfs manifest, ELF, ext4, and staging preflight
+  audit         Firecracker & Jailer configuration and isolation audit
+  plan          Dry-run provisioning plan without host mutations
+  acceptance    Run Stage 36.1 preflight & benign telemetry acceptance (--offline or --live)
+  report        Emit persisted Stage 36.1 report (--run <run-id>)
+
+Flags:
+  --offline          Run offline preflight & telemetry checks (live_validated=false)
+  --live             Attempt approval-gated live acceptance (blocked without approval/isolation)
+  --manifest <path>  Path to guest manifest.json (default /var/lib/mantis/guest/manifest.json)
+  --case <id>        Case ID
+  --run <id>         Run ID
+  --json             Emit JSON output (default)
+  --human            Emit human-readable summary
+  -h, --help         Show this help message
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s361Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s361Usage)
+		return 0
+	}
+	sub := args[0]
+	mode := acceptance.RAGModeOffline
+	human := false
+	manifestPath := ""
+	var caseID, runID string
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--offline":
+			mode = acceptance.RAGModeOffline
+		case "--live":
+			mode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--manifest":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s361Usage)
+				return 2
+			}
+			i++
+			manifestPath = args[i]
+		case "--case":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s361Usage)
+				return 2
+			}
+			i++
+			caseID = args[i]
+		case "--run":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s361Usage)
+				return 2
+			}
+			i++
+			runID = args[i]
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s361Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage36.1 flag %q\n\n%s", args[i], s361Usage)
+			return 2
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if manifestPath == "" {
+		manifestPath = "/var/lib/mantis/guest/manifest.json"
+	}
+
+	switch sub {
+	case "preflight":
+		_ = enc.Encode(acceptance.EvaluateStage36_1(ctx, cfg, manifestPath, caseID, runID, acceptance.RAGModeOffline, nil))
+		return 0
+	case "audit":
+		rep := acceptance.EvaluateStage36_1(ctx, cfg, manifestPath, caseID, runID, acceptance.RAGModeOffline, nil)
+		_ = enc.Encode(rep.FirecrackerConfig)
+		return 0
+	case "plan":
+		_ = enc.Encode(acceptance.BuildStage36Plan())
+		return 0
+	case "acceptance":
+		rep := acceptance.EvaluateStage36_1(ctx, cfg, manifestPath, caseID, runID, mode, nil)
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage36_1Human(rep))
+		} else {
+			_ = enc.Encode(rep)
+		}
+		if rep.OverallStatus == acceptance.StatusFail {
+			return 1
+		}
+		if mode == acceptance.RAGModeLive && !rep.LiveValidated {
+			return 1
+		}
+		return 0
+	case "report":
+		rep := acceptance.EvaluateStage36_1(ctx, cfg, manifestPath, caseID, runID, acceptance.RAGModeOffline, nil)
+		_ = enc.Encode(rep)
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage36.1 subcommand %q\n\n%s", sub, s361Usage)
+		return 2
+	}
+}
+
+func runStage36_2(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	const s362Usage = `Usage: mantis stage36.2 <subcommand> [flags]
+
+Subcommands:
+  audit         Audit live security profile, separated evidence, resource & network contracts
+  plan          Read-only dry-run provisioning plan (never launches Firecracker/Jailer)
+  acceptance    Run Stage 36.2 offline security-hardening acceptance (--offline)
+  report        Emit Stage 36.2 acceptance report
+
+Flags:
+  --offline     Run offline security-hardening acceptance (live_validated=false)
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s362Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s362Usage)
+		return 0
+	}
+	sub := args[0]
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--offline", "--json":
+		case "--human":
+			human = true
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s362Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage36.2 flag %q\n\n%s", a, s362Usage)
+			return 2
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+
+	switch sub {
+	case "plan":
+		_ = enc.Encode(acceptance.BuildStage36Plan())
+		return 0
+	case "audit", "acceptance", "report":
+		rep := acceptance.EvaluateStage36_2(ctx, cfg, "", "")
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage36_2Human(rep))
+		} else {
+			_ = enc.Encode(rep)
+		}
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage36.2 subcommand %q\n\n%s", sub, s362Usage)
+		return 2
+	}
+}

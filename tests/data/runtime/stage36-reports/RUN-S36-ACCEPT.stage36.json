@@ -1,0 +1,49 @@
+{
+  "schema_version": "mantis.stage36.acceptance/v1",
+  "stage": 36,
+  "case_id": "CASE-S36-ACCEPT",
+  "run_id": "RUN-S36-ACCEPT",
+  "execution_environment": "isolated_sandbox",
+  "validation_mode": "unavailable",
+  "started_at": "2026-12-08T07:47:14.766163937Z",
+  "ended_at": "2026-12-08T07:47:14.767036509Z",
+  "host_readiness": {
+    "execution_environment": "isolated_sandbox",
+    "host_os": "linux",
+    "arch": "amd64",
+    "checks": {
+      "cpu_virtualization": "available",
+      "firecracker": "available",
+      "guest_kernel": "unavailable",
+      "guest_rootfs": "unavailable",
+      "inetsim": "available",
+      "jailer": "available",
+      "kvm": "available",
+      "linux_host": "available",
+      "network_isolation": "not_checked"
+    },
+    "details": {
+      "firecracker": "/usr/local/bin/firecracker",
+      "inetsim": "/usr/bin/inetsim",
+      "jailer": "/usr/local/bin/jailer",
+      "kvm": "/dev/kvm read/write"
+    }
+  },
+  "firecracker_readiness": "available",
+  "jailer_readiness": "available",
+  "kvm_readiness": "available",
+  "artifact_verification": "NOT_RUN",
+  "isolation_validation": "BLOCKED",
+  "guest_boot": "BLOCKED",
+  "guest_health": "BLOCKED",
+  "telemetry_validation": "NOT_RUN",
+  "evidence_graph_ingestion": "NOT_RUN",
+  "cleanup_status": "NOT_RUN",
+  "network_isolation_status": "BLOCKED",
+  "inetsim_status": "available",
+  "blockers": [
+    "guest kernel/rootfs assets unavailable"
+  ],
+  "overall_status": "BLOCKED",
+  "live_validated": false
+}

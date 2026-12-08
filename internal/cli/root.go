@@ -94,6 +94,10 @@ Commands:
   stage32 acceptance          Run Stage 32 acceptance & live/offline RAG validation
   stage33 acceptance          Run Stage 33 RAG-to-Agent & evidence provenance acceptance
   stage34 acceptance          Run Stage 34 Evidence Graph & Cross-Source Correlation acceptance
+  stage35 acceptance          Run Stage 35 Firecracker runtime & guest telemetry acceptance
+  stage36 acceptance          Run Stage 36 approval-gated provisioning & benign microVM acceptance
+  stage36.1 acceptance        Run Stage 36.1 Firecracker guest boot preflight & isolation audit
+  stage36.2 acceptance        Run Stage 36.2 runtime isolation & approval hardening acceptance
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -204,6 +208,14 @@ func Execute(
 		return runStage33(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
 	case "stage34":
 		return runStage34(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
+	case "stage35":
+		return runStage35(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
+	case "stage36":
+		return runStage36(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
+	case "stage36.1":
+		return runStage36_1(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "stage36.2":
+		return runStage36_2(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2
