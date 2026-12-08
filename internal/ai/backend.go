@@ -154,6 +154,9 @@ func (b *OllamaBackend) CheckAvailability(ctx context.Context, model string) (bo
 }
 
 func (b *OllamaBackend) Generate(ctx context.Context, req GenerateRequest) (GenerateResponse, error) {
+	if err := ValidateModelPolicy(req.Model); err != nil {
+		return GenerateResponse{}, err
+	}
 	bodyMap := map[string]any{
 		"model":  req.Model,
 		"stream": false,

@@ -61,11 +61,11 @@ func TestCLIAIWorkflow(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/tags":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"models": []map[string]any{{"name": "llama3.1:8b", "digest": "sha256:cli", "size": 100}},
+				"models": []map[string]any{{"name": "granite4.1:3b", "digest": "sha256:cli", "size": 100}},
 			})
 		case "/api/chat":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"model":       "llama3.1:8b",
+				"model":       "granite4.1:3b",
 				"done_reason": "stop",
 				"message":     map[string]string{"content": string(validOut)},
 			})
@@ -90,7 +90,7 @@ func TestCLIAIWorkflow(t *testing.T) {
 	if code, out, errOut := run("ai", "status", "--config", cfgPath, "--json"); code != 0 || !strings.Contains(out, `"model_loaded": true`) {
 		t.Fatalf("ai status failed (%d): %s %s", code, out, errOut)
 	}
-	if code, out, errOut := run("ai", "models", "--config", cfgPath, "--json"); code != 0 || !strings.Contains(out, "llama3.1:8b") {
+	if code, out, errOut := run("ai", "models", "--config", cfgPath, "--json"); code != 0 || !strings.Contains(out, "granite4.1:3b") {
 		t.Fatalf("ai models failed (%d): %s %s", code, out, errOut)
 	}
 

@@ -598,6 +598,9 @@ func validateIntel(intel IntelConfig, sec SecurityConfig) []error {
 
 func validateAI(ai AIConfig) []error {
 	var errs []error
+	if strings.TrimSpace(ai.Model) != ApprovedGraniteModel {
+		errs = append(errs, fmt.Errorf("MODEL_POLICY_VIOLATION: ai.model must be %q (got %q)", ApprovedGraniteModel, ai.Model))
+	}
 
 	switch strings.ToLower(strings.TrimSpace(ai.Backend)) {
 	case "ollama", "llamacpp":

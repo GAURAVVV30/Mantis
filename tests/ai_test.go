@@ -121,11 +121,11 @@ func TestStage10RAGAndLocalAIAnalysisIntegration(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/tags":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"models": []map[string]any{{"name": "llama3.1:8b", "digest": "sha256:s10"}},
+				"models": []map[string]any{{"name": "granite4.1:3b", "digest": "sha256:s10"}},
 			})
 		case "/api/chat":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"model":       "llama3.1:8b",
+				"model":       "granite4.1:3b",
 				"done_reason": "stop",
 				"message":     map[string]string{"content": string(validOut)},
 			})

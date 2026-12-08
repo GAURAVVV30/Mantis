@@ -342,11 +342,8 @@ func (r *Registry) execInspectArtifact(ctx context.Context, execCtx ExecutionCon
 	if err != nil {
 		return failResult("policy_path_violation", err.Error())
 	}
-	if args.ExpectedSHA256 != "" {
-		if err := verifyFileSHA256(path, args.ExpectedSHA256); err != nil {
-			return failResult("hash_mismatch", err.Error())
-		}
-	}
+	var preStat syscall.Stat_t
+	_ = syscall.Lstat(path, &preStat)
 
 	pipe := staticanalysis.NewPipeline(r.cfg.StaticAnalysis)
 	rep, err := pipe.AnalyzeFile(ctx, staticanalysis.AnalyzeRequest{
@@ -358,6 +355,13 @@ func (r *Registry) execInspectArtifact(ctx context.Context, execCtx ExecutionCon
 	})
 	if err != nil {
 		return failResult("execution_error", err.Error())
+	}
+	if args.ExpectedSHA256 != "" && (rep.Hashes.InconsistentWithExpect || !strings.EqualFold(rep.Hashes.SHA256, strings.TrimSpace(args.ExpectedSHA256))) {
+		return failResult("hash_mismatch", fmt.Sprintf("%s: expected %s got %s", ErrHashMismatch.Error(), args.ExpectedSHA256, rep.Hashes.SHA256))
+	}
+	var postStat syscall.Stat_t
+	if lErr := syscall.Lstat(path, &postStat); lErr != nil || preStat.Ino != postStat.Ino || preStat.Dev != postStat.Dev {
+		return failResult("policy_path_violation", "file identity changed during inspection (TOCTOU)")
 	}
 
 	data := map[string]any{

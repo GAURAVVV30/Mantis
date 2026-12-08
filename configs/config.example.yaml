@@ -133,7 +133,7 @@ ai:
   backend: ollama
   endpoint: http://127.0.0.1:11434
   allow_non_loopback: false
-  model: llama3.1:8b
+  model: granite4.1:3b
   model_version: ""
   prompt_version: mantis.stage10.prompt/v1
   retrieval_version: mantis.stage10.rag/v1

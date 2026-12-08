@@ -40,7 +40,7 @@ func (f *fakeBackend) CheckAvailability(_ context.Context, model string) (bool, 
 	return true, true, f.modelVersion, "ready"
 }
 func (f *fakeBackend) ListModels(_ context.Context) ([]ModelInfo, error) {
-	return []ModelInfo{{Name: "llama3.1:8b", Version: f.modelVersion}}, nil
+	return []ModelInfo{{Name: "granite4.1:3b", Version: f.modelVersion}}, nil
 }
 func (f *fakeBackend) Generate(ctx context.Context, req GenerateRequest) (GenerateResponse, error) {
 	if f.delay > 0 {
@@ -83,12 +83,12 @@ func TestOllamaAndLlamaCppBackendsHTTPContract(t *testing.T) {
 		case "/api/tags":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"models": []map[string]any{
-					{"name": "llama3.1:8b", "digest": "sha256:abc123", "size": 1024},
+					{"name": "granite4.1:3b", "digest": "sha256:abc123", "size": 1024},
 				},
 			})
 		case "/api/chat":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"model":       "llama3.1:8b",
+				"model":       "granite4.1:3b",
 				"done_reason": "stop",
 				"message":     map[string]string{"content": `{"summary":"ok"}`},
 			})
@@ -116,11 +116,11 @@ func TestOllamaAndLlamaCppBackendsHTTPContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBackend ollama: %v", err)
 	}
-	avail, loaded, ver, _ := b.CheckAvailability(context.Background(), "llama3.1:8b")
+	avail, loaded, ver, _ := b.CheckAvailability(context.Background(), "granite4.1:3b")
 	if !avail || !loaded || ver != "sha256:abc123" {
 		t.Fatalf("unexpected availability: avail=%t loaded=%t ver=%q", avail, loaded, ver)
 	}
-	resp, err := b.Generate(context.Background(), GenerateRequest{Model: "llama3.1:8b", MaxResponseBytes: 4096})
+	resp, err := b.Generate(context.Background(), GenerateRequest{Model: "granite4.1:3b", MaxResponseBytes: 4096})
 	if err != nil || !strings.Contains(resp.RawOutput, `"ok"`) {
 		t.Fatalf("Generate ollama failed: %+v, err=%v", resp, err)
 	}

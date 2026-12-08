@@ -2,6 +2,9 @@ package config
 
 import "time"
 
+// ApprovedGraniteModel is the sole permitted LLM model identifier under Stage 28 policy.
+const ApprovedGraniteModel = "granite4.1:3b"
+
 // Config holds orchestrator configuration values.
 type Config struct {
 	App            AppConfig            `yaml:"app"`
@@ -444,7 +447,7 @@ func Default() Config {
 			Backend:               "ollama",
 			Endpoint:              "http://127.0.0.1:11434",
 			AllowNonLoopback:      false,
-			Model:                 "llama3.1:8b",
+			Model:                 ApprovedGraniteModel,
 			ModelVersion:          "",
 			PromptVersion:         "mantis.stage10.prompt/v1",
 			RetrievalVersion:      "mantis.stage10.rag/v1",

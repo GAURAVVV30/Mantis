@@ -282,3 +282,37 @@ func runStage27(ctx context.Context, args []string, stdout, stderr io.Writer, ge
 	_ = enc.Encode(rep)
 	return 0
 }
+
+func runStage28(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	if len(args) == 0 || args[0] != "acceptance" {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis stage28 acceptance [--json]")
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage28(ctx, cfg, getenv)
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	return 0
+}
+
+func runStage29(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	if len(args) == 0 || args[0] != "acceptance" {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis stage29 acceptance [--json]")
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage29(ctx, cfg, getenv)
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	return 0
+}

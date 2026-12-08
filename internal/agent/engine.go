@@ -110,6 +110,23 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 	if strings.TrimSpace(req.AuthorizedBy) == "" {
 		return nil, errors.New("authorized_by is required")
 	}
+	if err := ai.ValidateModelPolicy(e.cfg.AI.Model); err != nil {
+		now := e.now()
+		rec := &InvestigationRecord{
+			InvestigationID: newInvID(now),
+			CaseID:          req.CaseID,
+			ArtifactPath:    req.ArtifactPath,
+			State:           StateFailed,
+			Model:           e.cfg.AI.Model,
+			LLMStatus:       "MODEL_POLICY_VIOLATION",
+			ExecutionMode:   "MODEL_POLICY_VIOLATION",
+			StopReason:      err.Error(),
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		}
+		_ = e.persist(rec)
+		return rec, err
+	}
 	maxIter := req.MaxIterations
 	if maxIter <= 0 || maxIter > 16 {
 		maxIter = 8

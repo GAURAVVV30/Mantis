@@ -139,9 +139,9 @@ func TestStage15FullEndToEndPipelineAndAnalystUI(t *testing.T) {
 	aiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/tags":
-			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]any{{"name": "llama3.1:8b", "digest": "sha256:s15"}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]any{{"name": "granite4.1:3b", "digest": "sha256:s15"}}})
 		case "/api/chat":
-			_ = json.NewEncoder(w).Encode(map[string]any{"model": "llama3.1:8b", "done_reason": "stop", "message": map[string]string{"content": string(validAIOut)}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"model": "granite4.1:3b", "done_reason": "stop", "message": map[string]string{"content": string(validAIOut)}})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

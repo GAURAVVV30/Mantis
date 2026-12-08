@@ -4,12 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"syscall"
+
+	"github.com/GAURAVVV30/Mantis/internal/config"
 )
+
+// ErrModelPolicyViolation indicates an attempt to use an unapproved LLM model.
+var ErrModelPolicyViolation = errors.New("MODEL_POLICY_VIOLATION: only granite4.1:3b is permitted")
+
+// ValidateModelPolicy enforces the Stage 28 single-model policy (granite4.1:3b ONLY).
+func ValidateModelPolicy(model string) error {
+	if strings.TrimSpace(model) != config.ApprovedGraniteModel {
+		return fmt.Errorf("%w: got %q", ErrModelPolicyViolation, model)
+	}
+	return nil
+}
 
 // ChatToolSpec mirrors Ollama /api/chat tool schema without creating an import cycle.
 type ChatToolSpec struct {
@@ -67,6 +81,9 @@ type ChatClient interface {
 
 // ChatWithTools invokes local Ollama POST /api/chat with native Granite tool calling.
 func (b *OllamaBackend) ChatWithTools(ctx context.Context, req ChatRequest) (ChatResponse, error) {
+	if err := ValidateModelPolicy(req.Model); err != nil {
+		return ChatResponse{}, err
+	}
 	body := map[string]any{
 		"model":    req.Model,
 		"messages": req.Messages,
@@ -130,6 +147,11 @@ func PreflightCheck(ctx context.Context, b Backend, model, storageDir string, mi
 	rep := ModelPreflightReport{
 		Model:         model,
 		ExecutionMode: "OLLAMA_UNAVAILABLE",
+	}
+	if err := ValidateModelPolicy(model); err != nil {
+		rep.ExecutionMode = "MODEL_POLICY_VIOLATION"
+		rep.Detail = err.Error()
+		return rep
 	}
 	if b != nil {
 		rep.Endpoint = b.Endpoint()
