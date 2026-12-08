@@ -639,3 +639,77 @@ Exit Codes:
 	}
 	return 0
 }
+
+func runStage34(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	const s34Usage = `Usage: mantis stage34 <subcommand> [flags]
+
+Subcommands:
+  acceptance    Full Stage 34 Evidence Graph & Correlation acceptance report
+  graph         Deterministic evidence graph construction & integrity validation
+  correlate     Deterministic cross-source correlation & conflict detection
+
+Flags:
+  --offline     Run deterministic offline checks only (mode=offline)
+  --live        Require live granite4.1:3b advisory check (exit 1 if unavailable)
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+
+Exit Codes:
+  0  Completed successfully
+  1  Validation failed, model policy violated, or --live requested while blocked
+  2  Invalid usage or unknown subcommand
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s34Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s34Usage)
+		return 0
+	}
+	sub := args[0]
+	ragMode := acceptance.RAGModeAuto
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--offline":
+			ragMode = acceptance.RAGModeOffline
+		case "--live":
+			ragMode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s34Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage34 flag %q\n\n%s", a, s34Usage)
+			return 2
+		}
+	}
+	if sub != "acceptance" && sub != "graph" && sub != "correlate" {
+		_, _ = fmt.Fprintf(stderr, "unknown stage34 subcommand %q\n\n%s", sub, s34Usage)
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage34(ctx, cfg, getenv, buildVersion, acceptance.RAGValidationOptions{Mode: ragMode})
+	if human {
+		_, _ = io.WriteString(stdout, acceptance.FormatStage34Human(rep))
+	} else {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+	}
+	if rep.OverallStatus == acceptance.StatusFail || rep.OverallStatus == acceptance.StatusModelPolicyViolation {
+		return 1
+	}
+	if ragMode == acceptance.RAGModeLive && !rep.LiveValidated {
+		return 1
+	}
+	return 0
+}

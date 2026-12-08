@@ -93,6 +93,7 @@ Commands:
   stage31 acceptance          Run passive Stage 31 approval-gated provisioning & live acceptance
   stage32 acceptance          Run Stage 32 acceptance & live/offline RAG validation
   stage33 acceptance          Run Stage 33 RAG-to-Agent & evidence provenance acceptance
+  stage34 acceptance          Run Stage 34 Evidence Graph & Cross-Source Correlation acceptance
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -201,6 +202,8 @@ func Execute(
 		return runStage32(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
 	case "stage33":
 		return runStage33(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
+	case "stage34":
+		return runStage34(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build.Version)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

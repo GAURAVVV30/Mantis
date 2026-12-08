@@ -148,6 +148,7 @@ func validateAgainstEmbeddedXSD(root *xmlNode) error {
 		{name: "RiskAssessment", min: 0, max: 1, validate: validateRiskNode},
 		{name: "AIAnalysis", min: 0, max: 1, validate: validateAINode},
 		{name: "EvidenceProvenance", min: 1, max: 1, validate: validateProvenanceNode},
+		{name: "EvidenceGraph", min: 0, max: 1, validate: validateEvidenceGraphNode},
 	}
 	return validateSequence(root, rules)
 }
@@ -398,6 +399,33 @@ func validateProvenanceNode(n *xmlNode) error {
 				{name: "VerificationStatus", min: 1, max: 1, validate: reqEnum("verified", "unverified", "mismatch", "missing")},
 				{name: "ParentEvidenceID", min: 0, max: 1},
 				{name: "AuthenticityNote", min: 1, max: 1, validate: reqNonEmpty},
+			})
+		}},
+	})
+}
+
+func validateEvidenceGraphNode(n *xmlNode) error {
+	return validateSequence(n, []xsdFieldRule{
+		{name: "SchemaVersion", min: 1, max: 1, validate: reqNonEmpty},
+		{name: "IntegrityStatus", min: 1, max: 1, validate: reqEnum("VALID", "CORRUPTED", "TAMPERED")},
+		{name: "GraphDigest", min: 1, max: 1, validate: reqSHA256},
+		{name: "NodeCount", min: 1, max: 1, validate: reqNonEmpty},
+		{name: "EdgeCount", min: 1, max: 1, validate: reqNonEmpty},
+		{name: "CorrelationFinding", min: 0, max: -1, validate: func(c *xmlNode) error {
+			return validateSequence(c, []xsdFieldRule{
+				{name: "FindingID", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "RuleID", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "RuleVersion", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "Strength", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "Explanation", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "Limitations", min: 1, max: 1, validate: reqNonEmpty},
+			})
+		}},
+		{name: "Conflict", min: 0, max: -1, validate: func(c *xmlNode) error {
+			return validateSequence(c, []xsdFieldRule{
+				{name: "ConflictID", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "Status", min: 1, max: 1, validate: reqNonEmpty},
+				{name: "Reason", min: 1, max: 1, validate: reqNonEmpty},
 			})
 		}},
 	})

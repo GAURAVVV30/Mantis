@@ -34,6 +34,7 @@ type ForensicReport struct {
 	RiskAssessment     *RiskAssessmentSection  `xml:"RiskAssessment,omitempty"`
 	AIAnalysis         *AIAnalysisSection      `xml:"AIAnalysis,omitempty"`
 	EvidenceProvenance ProvenanceSection       `xml:"EvidenceProvenance"`
+	EvidenceGraph      *EvidenceGraphSection   `xml:"EvidenceGraph,omitempty"`
 }
 
 type MetadataSection struct {
@@ -180,6 +181,32 @@ type ProvenanceItem struct {
 	VerificationStatus string `xml:"VerificationStatus"`
 	ParentEvidenceID   string `xml:"ParentEvidenceID,omitempty"`
 	AuthenticityNote   string `xml:"AuthenticityNote"`
+}
+
+// EvidenceGraphSection serializes Stage 34 deterministic evidence graph and correlation findings.
+type EvidenceGraphSection struct {
+	SchemaVersion   string              `xml:"SchemaVersion"`
+	IntegrityStatus string              `xml:"IntegrityStatus"`
+	GraphDigest     string              `xml:"GraphDigest"`
+	NodeCount       int                 `xml:"NodeCount"`
+	EdgeCount       int                 `xml:"EdgeCount"`
+	Findings        []GraphFindingItem  `xml:"CorrelationFinding,omitempty"`
+	Conflicts       []GraphConflictItem `xml:"Conflict,omitempty"`
+}
+
+type GraphFindingItem struct {
+	FindingID   string `xml:"FindingID"`
+	RuleID      string `xml:"RuleID"`
+	RuleVer     string `xml:"RuleVersion"`
+	Strength    string `xml:"Strength"`
+	Explanation string `xml:"Explanation"`
+	Limitations string `xml:"Limitations"`
+}
+
+type GraphConflictItem struct {
+	ConflictID string `xml:"ConflictID"`
+	Status     string `xml:"Status"`
+	Reason     string `xml:"Reason"`
 }
 
 // ReportMetadata persists detached metadata for stored immutable XML reports.
