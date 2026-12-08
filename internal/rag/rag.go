@@ -13,11 +13,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/GAURAVVV30/Mantis/internal/intelacq"
 )
 
-const embedDim = 128
+const (
+	embedDim      = 128
+	MaxChunkBytes = 64 * 1024
+)
 
 // EmbeddingProvider generates dense vector embeddings locally without cloud calls.
 type EmbeddingProvider interface {
@@ -141,11 +145,23 @@ func (e *Engine) IndexRecords(ctx context.Context, recs []intelacq.NormalizedKno
 		if err := ctx.Err(); err != nil {
 			return added, err
 		}
+		if strings.TrimSpace(r.RecordID) == "" {
+			return added, fmt.Errorf("malformed knowledge record: empty record_id")
+		}
+		if !utf8.ValidString(r.RecordID) || !utf8.ValidString(r.Title) || !utf8.ValidString(r.Description) {
+			return added, fmt.Errorf("malformed knowledge record %q: invalid UTF-8", r.RecordID)
+		}
+		if strings.TrimSpace(r.Title) == "" && strings.TrimSpace(r.Description) == "" {
+			return added, fmt.Errorf("malformed knowledge record %q: empty title and description", r.RecordID)
+		}
 		chunkID := "chk:" + r.RecordID
 		if _, exists := e.chunks[chunkID]; exists {
 			continue
 		}
 		body := strings.TrimSpace(fmt.Sprintf("%s\n%s\nfamily:%s tags:%s", r.Title, r.Description, r.Family, strings.Join(r.Tags, ",")))
+		if len(body) > MaxChunkBytes {
+			return added, fmt.Errorf("oversized knowledge record %q: %d bytes exceeds %d", r.RecordID, len(body), MaxChunkBytes)
+		}
 		vec, err := e.embedder.Embed(ctx, body)
 		if err != nil {
 			return added, err

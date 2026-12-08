@@ -76,6 +76,9 @@ func runInvestigate(ctx context.Context, args []string, stdout, stderr io.Writer
 		_, _ = fmt.Fprintf(stderr, "agent init error: %v\n", err)
 		return 1
 	}
+	if ragEng != nil {
+		eng.SetRetriever(&agent.RAGEngineRetriever{Engine: ragEng})
+	}
 	rec, err := eng.Investigate(ctx, agent.InvestigationRequest{
 		CaseID:        caseID,
 		ArtifactPath:  artifactPath,
@@ -372,5 +375,267 @@ func runStage30(ctx context.Context, args []string, stdout, stderr io.Writer, ge
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(rep)
+	return 0
+}
+
+func isHelpArg(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	return args[0] == "--help" || args[0] == "-h" || args[0] == "help"
+}
+
+func runStage31(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	const s31Usage = `Usage: mantis stage31 <subcommand> [flags]
+
+Subcommands:
+  acceptance    Full Stage 31 acceptance report
+  diagnostics   Passive CPU/RAM/GPU resource diagnostics
+  ollama        Milestone A Ollama activation status
+  granite       Milestone B/C granite4.1:3b identity & inference status
+  rag           Milestone G local & live RAG status
+  sandbox       Milestone E Firecracker/Jailer & KVM readiness
+  network       Milestone F INetSim & network isolation readiness
+  e2e           Milestone H benign E2E status
+  rollback      Dry-run ownership-tracked rollback plan
+
+Flags:
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+
+Exit Codes:
+  0  Command completed
+  1  Config error
+  2  Invalid usage or unknown subcommand
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s31Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s31Usage)
+		return 0
+	}
+	sub := args[0]
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--human":
+			human = true
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s31Usage)
+			return 0
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage31(ctx, cfg, getenv, buildVersion)
+	if sub == "rollback" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep.RollbackPlan)
+		return 0
+	}
+	var filterComp string
+	switch sub {
+	case "acceptance":
+	case "diagnostics":
+		filterComp = "gpu_and_resource_validation"
+	case "ollama":
+		filterComp = "ollama_activation"
+	case "granite":
+		filterComp = "model_identity_and_inference"
+	case "rag":
+		filterComp = "live_rag"
+	case "sandbox":
+		filterComp = "firecracker_and_guest"
+	case "network":
+		filterComp = "network_and_inetsim"
+	case "e2e":
+		filterComp = "live_benign_e2e"
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage31 subcommand %q\n\n%s", sub, s31Usage)
+		return 2
+	}
+	if filterComp != "" {
+		var filtered []acceptance.Stage30Component
+		for _, c := range rep.Components {
+			if c.Component == filterComp {
+				filtered = append(filtered, c)
+			}
+		}
+		rep.Components = filtered
+	}
+	if human {
+		_, _ = io.WriteString(stdout, acceptance.FormatStage31Human(rep))
+		return 0
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rep)
+	return 0
+}
+
+func runStage32(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	const s32Usage = `Usage: mantis stage32 <subcommand> [flags]
+
+Subcommands:
+  acceptance    Full Stage 32 acceptance report with strict live/offline semantics
+  rag           Deterministic offline & Granite-grounded RAG validation
+
+Flags:
+  --offline     Run deterministic offline RAG checks only (mode=offline)
+  --live        Require live granite4.1:3b RAG validation (fails/blocks if Ollama unavailable)
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+
+Exit Codes:
+  0  Validation succeeded (or passive acceptance completed)
+  1  Validation failed, model policy violated, or --live requested while blocked
+  2  Invalid usage or unknown subcommand
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s32Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s32Usage)
+		return 0
+	}
+	sub := args[0]
+	ragMode := acceptance.RAGModeAuto
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--offline":
+			ragMode = acceptance.RAGModeOffline
+		case "--live":
+			ragMode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s32Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage32 flag %q\n\n%s", a, s32Usage)
+			return 2
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+
+	switch sub {
+	case "acceptance":
+		rep := acceptance.EvaluateStage32(ctx, cfg, getenv, buildVersion, acceptance.RAGValidationOptions{Mode: ragMode})
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage32Human(rep))
+			return 0
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		return 0
+	case "rag":
+		rep := acceptance.ValidateStage32RAG(ctx, cfg, acceptance.RAGValidationOptions{Mode: ragMode})
+		if human {
+			_, _ = fmt.Fprintf(stdout, "MANTIS Stage 32 RAG Validation\nStatus: %s | Mode: %s | LiveValidated: %v | Model: %s\nBlockers: %s\n",
+				rep.Status, rep.ValidationMode, rep.LiveValidated, rep.Model, strings.Join(rep.Blockers, "; "))
+		} else {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(rep)
+		}
+		if rep.Status == acceptance.StatusFail || rep.Status == acceptance.StatusModelPolicyViolation {
+			return 1
+		}
+		if ragMode == acceptance.RAGModeLive && rep.Status == acceptance.StatusBlocked {
+			return 1
+		}
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage32 subcommand %q\n\n%s", sub, s32Usage)
+		return 2
+	}
+}
+
+func runStage33(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string, buildVersion string) int {
+	const s33Usage = `Usage: mantis stage33 <subcommand> [flags]
+
+Subcommands:
+  acceptance    Full Stage 33 RAG-to-Agent & provenance acceptance report
+  rag-agent     Run Stage 33 RAG-to-Agent integration & provenance validation
+
+Flags:
+  --offline     Run deterministic offline checks only (mode=offline)
+  --live        Require live granite4.1:3b verification (exit 1 if unavailable)
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+
+Exit Codes:
+  0  Completed successfully
+  1  Validation failed, model policy violated, or --live requested while blocked
+  2  Invalid usage or unknown subcommand
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s33Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s33Usage)
+		return 0
+	}
+	sub := args[0]
+	ragMode := acceptance.RAGModeAuto
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--offline":
+			ragMode = acceptance.RAGModeOffline
+		case "--live":
+			ragMode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s33Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage33 flag %q\n\n%s", a, s33Usage)
+			return 2
+		}
+	}
+	if sub != "acceptance" && sub != "rag-agent" {
+		_, _ = fmt.Fprintf(stderr, "unknown stage33 subcommand %q\n\n%s", sub, s33Usage)
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	rep := acceptance.EvaluateStage33(ctx, cfg, getenv, buildVersion, acceptance.RAGValidationOptions{Mode: ragMode})
+	if human {
+		_, _ = io.WriteString(stdout, acceptance.FormatStage33Human(rep))
+	} else {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+	}
+	if rep.OverallStatus == acceptance.StatusFail || rep.OverallStatus == acceptance.StatusModelPolicyViolation {
+		return 1
+	}
+	if ragMode == acceptance.RAGModeLive && !rep.LiveValidated {
+		return 1
+	}
 	return 0
 }
