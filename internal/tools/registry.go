@@ -288,7 +288,7 @@ func (r *Registry) Execute(ctx context.Context, execCtx ExecutionContext, call T
 	case "submit_to_sandbox":
 		res = r.execSubmitSandbox(tCtx, execCtx, call.Arguments)
 	case "collect_sandbox_telemetry":
-		res = r.execCollectTelemetry(tCtx, call.Arguments)
+		res = r.execCollectTelemetry(tCtx, execCtx, call.Arguments)
 	case "correlate_findings":
 		res = r.execCorrelate(tCtx, execCtx, call.Arguments)
 	case "map_findings_to_mitre":
@@ -506,7 +506,7 @@ func (r *Registry) execSubmitSandbox(ctx context.Context, execCtx ExecutionConte
 	return ToolCallResult{Success: true, ObservationClass: "simulated", Data: map[string]any{"job": job}}
 }
 
-func (r *Registry) execCollectTelemetry(ctx context.Context, rawArgs json.RawMessage) ToolCallResult {
+func (r *Registry) execCollectTelemetry(ctx context.Context, execCtx ExecutionContext, rawArgs json.RawMessage) ToolCallResult {
 	if r.detCtrl == nil {
 		return failResult("unavailable", "detonation controller is not configured")
 	}
@@ -515,6 +515,13 @@ func (r *Registry) execCollectTelemetry(ctx context.Context, rawArgs json.RawMes
 	}
 	if err := decodeStrictArgs(rawArgs, &args); err != nil || strings.TrimSpace(args.JobID) == "" {
 		return failResult("invalid_arguments", "job_id is required")
+	}
+	st, err := r.detCtrl.GetDetonationStatus(ctx, args.JobID)
+	if err != nil {
+		return failResult("not_found", err.Error())
+	}
+	if execCtx.CaseID != "" && st.CaseID != execCtx.CaseID {
+		return failResult("cross_case_violation", "detonation job belongs to a different case")
 	}
 	tl, err := r.detCtrl.RetrieveBehaviorTimeline(ctx, args.JobID)
 	if err != nil {
@@ -620,6 +627,12 @@ func confineToApprovedRoots(roots []string, candidate string) (string, error) {
 	if fi, err := os.Lstat(absCand); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("%w: symlink rejected", ErrUnsafePath)
 	}
+	// Also resolve parent directory symlinks to prevent symlinked-directory escapes.
+	evalParent, err := filepath.EvalSymlinks(filepath.Dir(absCand))
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid parent directory: %v", ErrUnsafePath, err)
+	}
+	resolvedCand := filepath.Join(evalParent, filepath.Base(absCand))
 	if len(roots) == 0 {
 		return "", fmt.Errorf("%w: no approved roots configured", ErrUnsafePath)
 	}
@@ -628,9 +641,12 @@ func confineToApprovedRoots(roots []string, candidate string) (string, error) {
 		if err != nil {
 			continue
 		}
-		rel, err := filepath.Rel(absRoot, absCand)
+		if evalRoot, rErr := filepath.EvalSymlinks(absRoot); rErr == nil {
+			absRoot = evalRoot
+		}
+		rel, err := filepath.Rel(absRoot, resolvedCand)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return absCand, nil
+			return resolvedCand, nil
 		}
 	}
 	return "", fmt.Errorf("%w: path %q outside approved roots", ErrUnsafePath, absCand)

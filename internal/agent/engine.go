@@ -49,27 +49,30 @@ type InvestigationRequest struct {
 
 // InvestigationRecord persists checkpoints, tool history, evidence IDs, and final assessment.
 type InvestigationRecord struct {
-	InvestigationID   string                 `json:"investigation_id"`
-	CaseID            string                 `json:"case_id"`
-	ArtifactPath      string                 `json:"artifact_path"`
-	ArtifactSHA256    string                 `json:"artifact_sha256,omitempty"`
-	Objective         string                 `json:"objective"`
-	State             State                  `json:"state"`
-	Model             string                 `json:"model"`
-	LLMStatus         string                 `json:"llm_status"`
-	IterationsUsed    int                    `json:"iterations_used"`
-	ToolCallsUsed     int                    `json:"tool_calls_used"`
-	StopReason        string                 `json:"stop_reason,omitempty"`
-	ToolHistory       []tools.ToolCallResult `json:"tool_history,omitempty"`
-	Transcript        []ai.ChatMessage       `json:"transcript,omitempty"`
-	EvidenceIDs       []string               `json:"evidence_ids,omitempty"`
-	ConfirmedFindings []string               `json:"confirmed_findings,omitempty"`
-	Hypotheses        []string               `json:"hypotheses,omitempty"`
-	EvidenceGaps      []string               `json:"evidence_gaps,omitempty"`
-	FinalAssessment   string                 `json:"final_assessment,omitempty"`
-	CreatedAt         time.Time              `json:"created_at"`
-	UpdatedAt         time.Time              `json:"updated_at"`
-	FinishedAt        *time.Time             `json:"finished_at,omitempty"`
+	InvestigationID     string                 `json:"investigation_id"`
+	CaseID              string                 `json:"case_id"`
+	ArtifactPath        string                 `json:"artifact_path"`
+	ArtifactSHA256      string                 `json:"artifact_sha256,omitempty"`
+	Objective           string                 `json:"objective"`
+	State               State                  `json:"state"`
+	Model               string                 `json:"model"`
+	LLMStatus           string                 `json:"llm_status"`
+	ExecutionMode       string                 `json:"execution_mode"` // GRANITE_ACTIVE, DETERMINISTIC_FALLBACK, MOCK_TEST, LLM_UNAVAILABLE
+	PromptVersion       string                 `json:"prompt_version"`
+	ToolRegistryVersion string                 `json:"tool_registry_version"`
+	IterationsUsed      int                    `json:"iterations_used"`
+	ToolCallsUsed       int                    `json:"tool_calls_used"`
+	StopReason          string                 `json:"stop_reason,omitempty"`
+	ToolHistory         []tools.ToolCallResult `json:"tool_history,omitempty"`
+	Transcript          []ai.ChatMessage       `json:"transcript,omitempty"`
+	EvidenceIDs         []string               `json:"evidence_ids,omitempty"`
+	ConfirmedFindings   []string               `json:"confirmed_findings,omitempty"`
+	Hypotheses          []string               `json:"hypotheses,omitempty"`
+	EvidenceGaps        []string               `json:"evidence_gaps,omitempty"`
+	FinalAssessment     string                 `json:"final_assessment,omitempty"`
+	CreatedAt           time.Time              `json:"created_at"`
+	UpdatedAt           time.Time              `json:"updated_at"`
+	FinishedAt          *time.Time             `json:"finished_at,omitempty"`
 }
 
 // Engine orchestrates bounded Granite tool-calling investigations under Go policy control.
@@ -122,7 +125,7 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 
 	roots := req.ApprovedRoots
 	if len(roots) == 0 {
-		roots = []string{e.cfg.Storage.SamplesDir, e.cfg.Storage.IntakeDir, e.cfg.Storage.DataDir}
+		roots = []string{e.cfg.Storage.SamplesDir, e.cfg.Storage.IntakeDir}
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -144,16 +147,19 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 	}
 
 	rec := &InvestigationRecord{
-		InvestigationID: invID,
-		CaseID:          req.CaseID,
-		ArtifactPath:    req.ArtifactPath,
-		ArtifactSHA256:  req.ExpectedSHA256,
-		Objective:       obj,
-		State:           StatePlanning,
-		Model:           e.cfg.AI.Model,
-		LLMStatus:       "GRANITE_ACTIVE",
-		CreatedAt:       now,
-		UpdatedAt:       now,
+		InvestigationID:     invID,
+		CaseID:              req.CaseID,
+		ArtifactPath:        req.ArtifactPath,
+		ArtifactSHA256:      req.ExpectedSHA256,
+		Objective:           obj,
+		State:               StatePlanning,
+		Model:               e.cfg.AI.Model,
+		LLMStatus:           "GRANITE_ACTIVE",
+		ExecutionMode:       "GRANITE_ACTIVE",
+		PromptVersion:       "mantis.agent.prompt/v1",
+		ToolRegistryVersion: "mantis.tools/v1",
+		CreatedAt:           now,
+		UpdatedAt:           now,
 	}
 	_ = e.persist(rec)
 
@@ -184,6 +190,7 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 	_ = e.persist(rec)
 
 	seenCalls := make(map[string]int)
+	consecutiveLoops := 0
 
 	for iter := 0; iter < maxIter; iter++ {
 		if runCtx.Err() != nil {
@@ -238,6 +245,7 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 			seenCalls[callSig]++
 			var toolRes tools.ToolCallResult
 			if seenCalls[callSig] >= 2 {
+				consecutiveLoops++
 				toolRes = tools.ToolCallResult{
 					ToolName:      tc.Function.Name,
 					Success:       false,
@@ -245,6 +253,7 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 					Error:         "duplicate tool call with identical arguments blocked by loop detector; choose a different action or finalize",
 				}
 			} else {
+				consecutiveLoops = 0
 				toolRes = e.registry.Execute(runCtx, execCtx, tools.ToolCallRequest{
 					Name:      tc.Function.Name,
 					Arguments: tc.Function.Arguments,
@@ -264,8 +273,13 @@ func (e *Engine) Investigate(ctx context.Context, req InvestigationRequest) (*In
 			resJSON, _ := json.Marshal(toolRes)
 			messages = append(messages, ai.ChatMessage{
 				Role:    "tool",
-				Content: redactSecrets(string(resJSON)),
+				Content: "[UNTRUSTED_TOOL_OUTPUT]\n" + redactSecrets(string(resJSON)) + "\n[/UNTRUSTED_TOOL_OUTPUT]",
 			})
+			if consecutiveLoops >= 3 {
+				rec.State = StateBudgetExhausted
+				rec.StopReason = "loop_breaker_triggered"
+				break
+			}
 		}
 		rec.Transcript = redactTranscript(messages)
 		_ = e.persist(rec)
@@ -312,6 +326,7 @@ func (e *Engine) runDeterministicFallback(ctx context.Context, execCtx tools.Exe
 		}
 	}
 	rec.LLMStatus = "LLM_UNAVAILABLE — deterministic fallback used"
+	rec.ExecutionMode = "DETERMINISTIC_FALLBACK"
 	rec.FinalAssessment = "LLM_UNAVAILABLE — deterministic fallback used: offline static/YARA triage completed."
 	rec.StopReason = "deterministic_fallback_ollama_unavailable"
 	rec.State = StateComplete
