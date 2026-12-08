@@ -82,6 +82,10 @@ Commands:
   report inspect              Inspect persisted XML report metadata
   report validate             Validate an XML report file against the Stage 12 XSD
   report verify               Verify XSD schema and canonical SHA-256 of a stored report
+  investigate                 Run bounded Granite agentic investigation on an artifact
+  investigation               Inspect or cancel an agentic investigation
+  analyze                     Run bounded static, memory, or PCAP forensic analysis
+  knowledge                   Manage local threat intelligence acquisition & hybrid RAG
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -168,6 +172,14 @@ func Execute(
 		return runRisk(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "report":
 		return runReport(ctx, cmdArgs, stdout, stderr, getenv, cfgPath, build)
+	case "investigate":
+		return runInvestigate(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "investigation":
+		return runInvestigationCmd(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "analyze":
+		return runAnalyze(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "knowledge":
+		return runKnowledge(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

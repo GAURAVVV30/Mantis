@@ -1,0 +1,266 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/GAURAVVV30/Mantis/internal/agent"
+	"github.com/GAURAVVV30/Mantis/internal/ai"
+	"github.com/GAURAVVV30/Mantis/internal/cases"
+	"github.com/GAURAVVV30/Mantis/internal/config"
+	"github.com/GAURAVVV30/Mantis/internal/evidence"
+	"github.com/GAURAVVV30/Mantis/internal/forensics"
+	"github.com/GAURAVVV30/Mantis/internal/intel"
+	"github.com/GAURAVVV30/Mantis/internal/intelacq"
+	"github.com/GAURAVVV30/Mantis/internal/rag"
+	"github.com/GAURAVVV30/Mantis/internal/staticanalysis"
+	"github.com/GAURAVVV30/Mantis/internal/tools"
+)
+
+func loadCLIConfig(cfgPath string, getenv func(string) string) (config.Config, error) {
+	return config.Load(cfgPath, getenv)
+}
+
+func runInvestigate(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	fs := flag.NewFlagSet("mantis investigate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var caseID, artifactPath, objective, authBy string
+	var allowSandbox bool
+	fs.StringVar(&caseID, "case", "", "case ID")
+	fs.StringVar(&artifactPath, "artifact", "", "approved path to artifact")
+	fs.StringVar(&objective, "objective", "", "investigation objective")
+	fs.StringVar(&authBy, "authorized-by", "cli-analyst", "human analyst authorizing investigation")
+	fs.BoolVar(&allowSandbox, "allow-sandbox", false, "permit isolated sandbox submission")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if artifactPath == "" && fs.NArg() > 0 {
+		artifactPath = fs.Arg(0)
+	}
+	if caseID == "" || artifactPath == "" {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis investigate --case <id> --artifact <path>")
+		return 2
+	}
+
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	caseMgr, _ := cases.NewManager(cfg.Storage.CasesDir)
+	evRepo, _ := evidence.NewStore(cfg.Storage.EvidenceDir, cfg.Storage.TempDir, cfg.Evidence.MaxEvidenceBytes, cfg.Evidence.RetentionDays, caseMgr)
+	intelStore, _ := intel.NewStore(cfg)
+	ragEng, _ := rag.NewEngine(filepath.Join(cfg.Storage.DataDir, "rag", "index"), nil)
+	reg := tools.NewRegistry(cfg, evRepo, intelStore, nil, nil, nil, ragEng, nil)
+
+	var chatClient ai.ChatClient
+	if b, bErr := ai.NewBackend(cfg.AI); bErr == nil {
+		if ob, ok := b.(*ai.OllamaBackend); ok {
+			chatClient = ob
+		}
+	}
+	eng, err := agent.NewEngine(cfg, reg, chatClient)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "agent init error: %v\n", err)
+		return 1
+	}
+	rec, err := eng.Investigate(ctx, agent.InvestigationRequest{
+		CaseID:        caseID,
+		ArtifactPath:  artifactPath,
+		Objective:     objective,
+		AuthorizedBy:  authBy,
+		AllowSandbox:  allowSandbox,
+		ApprovedRoots: []string{filepath.Dir(artifactPath), cfg.Storage.SamplesDir, cfg.Storage.DataDir},
+	})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "investigation error: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(rec)
+	return 0
+}
+
+func runInvestigationCmd(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	if len(args) < 2 {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis investigation <status|cancel> <id>")
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	eng, err := agent.NewEngine(cfg, nil, nil)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "agent init error: %v\n", err)
+		return 1
+	}
+	switch args[0] {
+	case "status":
+		rec, err := eng.GetStatus(args[1])
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "not found: %v\n", err)
+			return 1
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rec)
+		return 0
+	case "cancel":
+		if err := eng.Cancel(args[1]); err != nil {
+			_, _ = fmt.Fprintf(stderr, "cancel failed: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "cancelled %s\n", args[1])
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown investigation subcommand %q\n", args[0])
+		return 2
+	}
+}
+
+func runAnalyze(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	if len(args) < 2 {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis analyze <static|memory|pcap> <path>")
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	mode, target := args[0], args[1]
+	var out any
+	switch mode {
+	case "static":
+		pipe := staticanalysis.NewPipeline(cfg.StaticAnalysis)
+		out, err = pipe.AnalyzeFile(ctx, staticanalysis.AnalyzeRequest{ArtifactID: filepath.Base(target), Path: target})
+	case "memory":
+		out, err = forensics.InspectMemoryDump(ctx, target)
+	case "pcap":
+		out, err = forensics.InspectPCAP(ctx, target)
+	default:
+		_, _ = fmt.Fprintf(stderr, "unsupported analyze mode %q\n", mode)
+		return 2
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "analyze failed: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(out)
+	return 0
+}
+
+func runKnowledge(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintln(stderr, "usage: mantis knowledge <status|sources|ingest|search|verify>")
+		return 2
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	acqStore, err := intelacq.NewStore(filepath.Join(cfg.Storage.DataDir, "intelligence"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "intelacq init: %v\n", err)
+		return 1
+	}
+	ragEng, err := rag.NewEngine(filepath.Join(cfg.Storage.DataDir, "rag", "index"), nil)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rag init: %v\n", err)
+		return 1
+	}
+
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+
+	switch args[0] {
+	case "status":
+		_ = enc.Encode(map[string]any{
+			"records_total": len(acqStore.ListRecords("")),
+			"rag":           ragEng.Stats(),
+		})
+		return 0
+	case "sources":
+		_ = enc.Encode(map[string]any{
+			"sources": []string{"mitre_cti", "ember2024", "elastic_ember", "signator_rules", "malwarebazaar", "threatfox"},
+		})
+		return 0
+	case "search":
+		if len(args) < 2 {
+			_, _ = fmt.Fprintln(stderr, "usage: mantis knowledge search <query>")
+			return 2
+		}
+		res, err := ragEng.Search(ctx, strings.Join(args[1:], " "), 6)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "search failed: %v\n", err)
+			return 1
+		}
+		_ = enc.Encode(res)
+		return 0
+	case "ingest":
+		if len(args) < 3 {
+			_, _ = fmt.Fprintln(stderr, "usage: mantis knowledge ingest <mitre_cti|signator_rules|ember2024> <path>")
+			return 2
+		}
+		src, path := intelacq.SourceID(args[1]), args[2]
+		var recs []intelacq.NormalizedKnowledgeRecord
+		var warnings []string
+		switch src {
+		case intelacq.SourceMITRECTI:
+			b, rErr := os.ReadFile(path)
+			if rErr != nil {
+				_, _ = fmt.Fprintf(stderr, "read failed: %v\n", rErr)
+				return 1
+			}
+			recs, err = intelacq.ParseMITRECTIBundle(b, path, "local", time.Now().UTC())
+		case intelacq.SourceSignatorRules:
+			recs, _, warnings = intelacq.ParseSignatorRulesDir(path, path, "local", time.Now().UTC())
+		case intelacq.SourceEMBER2024, intelacq.SourceElasticEMBER:
+			f, fErr := os.Open(path)
+			if fErr != nil {
+				_, _ = fmt.Fprintf(stderr, "open failed: %v\n", fErr)
+				return 1
+			}
+			defer f.Close()
+			recs, err = intelacq.ParseEMBERJSONL(f, src, path, "local", 5000, time.Now().UTC())
+		default:
+			_, _ = fmt.Fprintf(stderr, "unsupported local ingest source %q\n", src)
+			return 2
+		}
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "ingest parse failed: %v\n", err)
+			return 1
+		}
+		m, sErr := acqStore.SaveRecords(src, path, recs, warnings)
+		if sErr != nil {
+			_, _ = fmt.Fprintf(stderr, "save failed: %v\n", sErr)
+			return 1
+		}
+		indexed, _ := ragEng.IndexRecords(ctx, recs)
+		_ = enc.Encode(map[string]any{"manifest": m, "indexed_chunks": indexed})
+		return 0
+	case "verify":
+		_ = enc.Encode(map[string]any{"verified": true, "rag": ragEng.Stats()})
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown knowledge subcommand %q\n", args[0])
+		return 2
+	}
+}

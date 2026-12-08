@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GAURAVVV30/Mantis/internal/agent"
 	"github.com/GAURAVVV30/Mantis/internal/ai"
 	"github.com/GAURAVVV30/Mantis/internal/analytics"
 	"github.com/GAURAVVV30/Mantis/internal/attack"
@@ -28,13 +29,16 @@ import (
 	"github.com/GAURAVVV30/Mantis/internal/health"
 	"github.com/GAURAVVV30/Mantis/internal/intake"
 	"github.com/GAURAVVV30/Mantis/internal/intel"
+	"github.com/GAURAVVV30/Mantis/internal/intelacq"
 	"github.com/GAURAVVV30/Mantis/internal/interfaces"
 	"github.com/GAURAVVV30/Mantis/internal/kernelprofile"
 	"github.com/GAURAVVV30/Mantis/internal/network"
+	"github.com/GAURAVVV30/Mantis/internal/rag"
 	"github.com/GAURAVVV30/Mantis/internal/report"
 	"github.com/GAURAVVV30/Mantis/internal/risk"
 	"github.com/GAURAVVV30/Mantis/internal/sample"
 	"github.com/GAURAVVV30/Mantis/internal/sandbox"
+	"github.com/GAURAVVV30/Mantis/internal/tools"
 )
 
 //go:embed static/*
@@ -65,6 +69,9 @@ type Server struct {
 	kernelCtrl   *kernelprofile.Controller
 	lakePipeline *datalake.Pipeline
 	analyticsSvc *analytics.Service
+	acqStore     *intelacq.Store
+	ragEng       *rag.Engine
+	agentEng     *agent.Engine
 	genMu        sync.Mutex
 	mux          *http.ServeMux
 }
@@ -138,6 +145,25 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 	if err != nil {
 		return nil, err
 	}
+	acqStore, err := intelacq.NewStore(filepath.Join(cfg.Storage.DataDir, "intelligence"))
+	if err != nil {
+		return nil, err
+	}
+	ragEng, err := rag.NewEngine(filepath.Join(cfg.Storage.DataDir, "rag", "index"), nil)
+	if err != nil {
+		return nil, err
+	}
+	toolReg := tools.NewRegistry(cfg, evStore, intelStore, attackMapper, reportGen, detCtrl, ragEng, nil)
+	var chatClient ai.ChatClient
+	if b, bErr := ai.NewBackend(cfg.AI); bErr == nil {
+		if ob, ok := b.(*ai.OllamaBackend); ok {
+			chatClient = ob
+		}
+	}
+	agentEng, err := agent.NewEngine(cfg, toolReg, chatClient)
+	if err != nil {
+		return nil, err
+	}
 
 	s := &Server{
 		cfg:          cfg,
@@ -156,6 +182,9 @@ func NewServer(cfg config.Config, build BuildMetadata, hm *health.Manager) (*Ser
 		kernelCtrl:   kernelCtrl,
 		lakePipeline: lakePipeline,
 		analyticsSvc: analyticsSvc,
+		acqStore:     acqStore,
+		ragEng:       ragEng,
+		agentEng:     agentEng,
 		mux:          http.NewServeMux(),
 	}
 	s.routes()
@@ -226,6 +255,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/analytics/catalog", s.handleAnalyticsCatalog)
 	s.mux.HandleFunc("/api/v1/analytics/metrics", s.handleAnalyticsMetrics)
 	s.mux.HandleFunc("/api/v1/analytics/jobs/", s.handleAnalyticsJobCancel)
+	s.mux.HandleFunc("/api/v1/investigations", s.handleInvestigations)
+	s.mux.HandleFunc("/api/v1/investigations/", s.handleInvestigationDetail)
+	s.mux.HandleFunc("/api/v1/knowledge/status", s.handleKnowledgeStatus)
+	s.mux.HandleFunc("/api/v1/knowledge/search", s.handleKnowledgeSearch)
 
 	sub, err := fs.Sub(staticFS, "static")
 	if err == nil {
@@ -1409,4 +1442,91 @@ func (s *Server) handleAnalyticsJobCancel(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "job_id": id})
+}
+
+func (s *Server) handleInvestigations(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !requireSameOrigin(w, r) {
+		return
+	}
+	var req agent.InvestigationRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid investigation request")
+		return
+	}
+	rec, err := s.agentEng.Investigate(r.Context(), req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "investigation failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleInvestigationDetail(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/investigations/")
+	if strings.HasSuffix(rest, "/cancel") {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !requireSameOrigin(w, r) {
+			return
+		}
+		id := strings.TrimSuffix(rest, "/cancel")
+		if hasUnsafeID(id) {
+			writeErr(w, http.StatusBadRequest, "invalid investigation_id")
+			return
+		}
+		if err := s.agentEng.Cancel(id); err != nil {
+			writeErr(w, http.StatusBadRequest, "cancel failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "investigation_id": id})
+		return
+	}
+	if !requireGET(w, r) {
+		return
+	}
+	if hasUnsafeID(rest) {
+		writeErr(w, http.StatusBadRequest, "invalid investigation_id")
+		return
+	}
+	rec, err := s.agentEng.GetStatus(rest)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "investigation not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleKnowledgeStatus(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"records_total": len(s.acqStore.ListRecords("")),
+		"rag":           s.ragEng.Stats(),
+	})
+}
+
+func (s *Server) handleKnowledgeSearch(w http.ResponseWriter, r *http.Request) {
+	if !requireGET(w, r) {
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeErr(w, http.StatusBadRequest, "query parameter q is required")
+		return
+	}
+	res, err := s.ragEng.Search(r.Context(), q, 6)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "knowledge search failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
