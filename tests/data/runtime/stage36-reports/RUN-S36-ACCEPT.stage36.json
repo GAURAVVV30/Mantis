@@ -5,8 +5,8 @@
   "run_id": "RUN-S36-ACCEPT",
   "execution_environment": "isolated_sandbox",
   "validation_mode": "unavailable",
-  "started_at": "2026-12-08T07:47:14.766163937Z",
-  "ended_at": "2026-12-08T07:47:14.767036509Z",
+  "started_at": "2026-12-08T08:51:08.797253591Z",
+  "ended_at": "2026-12-08T08:51:08.798053738Z",
   "host_readiness": {
     "execution_environment": "isolated_sandbox",
     "host_os": "linux",

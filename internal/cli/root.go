@@ -98,6 +98,8 @@ Commands:
   stage36 acceptance          Run Stage 36 approval-gated provisioning & benign microVM acceptance
   stage36.1 acceptance        Run Stage 36.1 Firecracker guest boot preflight & isolation audit
   stage36.2 acceptance        Run Stage 36.2 runtime isolation & approval hardening acceptance
+  stage36.3 acceptance        Run Stage 36.3 approved benign Firecracker boot acceptance
+  stage36.3.1 audit           Run Stage 36.3.1 read-only INetSim & isolation readiness audit
 
 Global Flags:
   --config string      Path to YAML configuration file
@@ -216,6 +218,10 @@ func Execute(
 		return runStage36_1(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	case "stage36.2":
 		return runStage36_2(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "stage36.3":
+		return runStage36_3(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
+	case "stage36.3.1":
+		return runStage36_3_1(ctx, cmdArgs, stdout, stderr, getenv, cfgPath)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd, usageText)
 		return 2

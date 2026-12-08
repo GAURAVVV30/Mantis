@@ -1096,3 +1096,179 @@ Flags:
 		return 2
 	}
 }
+
+func runStage36_3(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	const s363Usage = `Usage: mantis stage36.3 <subcommand> [flags]
+
+Subcommands:
+  plan          Read-only live launch plan (never launches Firecracker or consumes approval)
+  acceptance    Run Stage 36.3 acceptance (--offline or --live)
+  report        Emit Stage 36.3 acceptance report
+
+Flags:
+  --offline          Run offline checks only (live_validated=false)
+  --live             Attempt approval-gated live acceptance (blocked if unapproved/unverified)
+  --manifest <path>  Path to guest manifest.json (default /var/lib/mantis/guest/manifest.json)
+  --case <id>        Case ID
+  --run <id>         Run ID
+  --json             Emit JSON output (default)
+  --human            Emit human-readable summary
+  -h, --help         Show this help message
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s363Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s363Usage)
+		return 0
+	}
+	sub := args[0]
+	mode := acceptance.RAGModeOffline
+	human := false
+	manifestPath := ""
+	var caseID, runID string
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--offline":
+			mode = acceptance.RAGModeOffline
+		case "--live":
+			mode = acceptance.RAGModeLive
+		case "--human":
+			human = true
+		case "--json":
+		case "--manifest":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s363Usage)
+				return 2
+			}
+			i++
+			manifestPath = args[i]
+		case "--case":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s363Usage)
+				return 2
+			}
+			i++
+			caseID = args[i]
+		case "--run":
+			if i+1 >= len(args) {
+				_, _ = io.WriteString(stderr, s363Usage)
+				return 2
+			}
+			i++
+			runID = args[i]
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s363Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage36.3 flag %q\n\n%s", args[i], s363Usage)
+			return 2
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+
+	switch sub {
+	case "plan":
+		_ = enc.Encode(acceptance.BuildStage36_3Plan(ctx, cfg, manifestPath, caseID, runID))
+		return 0
+	case "acceptance", "report":
+		if sub == "report" {
+			mode = acceptance.RAGModeOffline
+		}
+		rep := acceptance.EvaluateStage36_3(ctx, cfg, manifestPath, caseID, runID, mode, false, nil, nil, nil)
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage36_3Human(rep))
+		} else {
+			_ = enc.Encode(rep)
+		}
+		if rep.OverallStatus == acceptance.StatusFail {
+			return 1
+		}
+		if mode == acceptance.RAGModeLive && !rep.LiveValidated {
+			return 1
+		}
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage36.3 subcommand %q\n\n%s", sub, s363Usage)
+		return 2
+	}
+}
+
+func runStage36_3_1(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, cfgPath string) int {
+	const s3631Usage = `Usage: mantis stage36.3.1 <subcommand> [flags]
+
+Subcommands:
+  audit         Read-only full INetSim, host network, Jailer, and approval audit
+  inetsim       Read-only INetSim binary, config, process, and listener audit
+  network       Read-only host network interfaces, routes, and netns inventory
+  plan          Read-only Stage 36.3 live plan (no launch, no approval consumption)
+  acceptance    Run Stage 36.3.1 read-only acceptance (--offline)
+  report        Emit Stage 36.3.1 audit report
+
+Flags:
+  --offline     Read-only offline acceptance (live_validated=false)
+  --json        Emit JSON output (default)
+  --human       Emit human-readable summary
+  -h, --help    Show this help message
+`
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, s3631Usage)
+		return 2
+	}
+	if isHelpArg(args) {
+		_, _ = io.WriteString(stdout, s3631Usage)
+		return 0
+	}
+	sub := args[0]
+	human := false
+	for _, a := range args[1:] {
+		switch a {
+		case "--offline", "--json":
+		case "--human":
+			human = true
+		case "--help", "-h":
+			_, _ = io.WriteString(stdout, s3631Usage)
+			return 0
+		default:
+			_, _ = fmt.Fprintf(stderr, "unknown stage36.3.1 flag %q\n\n%s", a, s3631Usage)
+			return 2
+		}
+	}
+	cfg, err := loadCLIConfig(cfgPath, getenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "config error: %v\n", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+
+	switch sub {
+	case "inetsim":
+		_ = enc.Encode(acceptance.AuditINetSimReadOnly(ctx, "", ""))
+		return 0
+	case "network":
+		_ = enc.Encode(acceptance.AuditHostNetworkReadOnly(ctx))
+		return 0
+	case "plan":
+		_ = enc.Encode(acceptance.BuildStage36_3Plan(ctx, cfg, "", "", ""))
+		return 0
+	case "audit", "acceptance", "report":
+		rep := acceptance.EvaluateStage36_3_1(ctx, cfg, "", "", "")
+		if human {
+			_, _ = io.WriteString(stdout, acceptance.FormatStage36_3_1Human(rep))
+		} else {
+			_ = enc.Encode(rep)
+		}
+		return 0
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown stage36.3.1 subcommand %q\n\n%s", sub, s3631Usage)
+		return 2
+	}
+}

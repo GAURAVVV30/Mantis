@@ -246,7 +246,12 @@ func EvaluateStage36_2(ctx context.Context, cfg config.Config, caseID, runID str
 	// Strictly separated configuration vs runtime evidence (Stage 36.2 never executes Jailer/Firecracker)
 	ev := []SeparatedEvidenceItem{
 		{
-			Key: "jailer_config", Status: func() string { if profOK { return "PASS" }; return "FAIL" }(),
+			Key: "jailer_config", Status: func() string {
+				if profOK {
+					return "PASS"
+				}
+				return "FAIL"
+			}(),
 			EvidenceSource: "config.SandboxConfig", ObservationMethod: "static_profile_audit",
 			Timestamp: now, CaseID: caseID, RunID: runID, ConfigDigest: prof.ProfileDigest,
 			ValidationMode: ModeOffline, ProvenanceKind: ProvObserved,
@@ -270,7 +275,12 @@ func EvaluateStage36_2(ctx context.Context, cfg config.Config, caseID, runID str
 			ValidationMode: ModeUnavailable, ProvenanceKind: ProvUnavailable,
 		},
 		{
-			Key: "network_config", Status: func() string { if cfg.Network.IsolationRequired { return "PASS" }; return "FAIL" }(),
+			Key: "network_config", Status: func() string {
+				if cfg.Network.IsolationRequired {
+					return "PASS"
+				}
+				return "FAIL"
+			}(),
 			EvidenceSource: "sandbox.NetworkIsolationContract", ObservationMethod: "static_contract_audit",
 			Timestamp: now, CaseID: caseID, RunID: runID, ConfigDigest: netCon.ConfigDigest,
 			ValidationMode: ModeOffline, ProvenanceKind: ProvObserved,

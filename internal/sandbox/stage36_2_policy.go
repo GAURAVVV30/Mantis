@@ -59,17 +59,17 @@ func BuildLiveSecurityProfile(sb config.SandboxConfig, netCfg config.NetworkConf
 
 // ResourcePolicy defines explicit bounded limits for future benign microVM execution.
 type ResourcePolicy struct {
-	VCPUs                  int   `json:"vcpus"`
-	MemoryMB               int   `json:"memory_mb"`
-	BootTimeoutMS          int64 `json:"boot_timeout_ms"`
-	TotalRuntimeTimeoutMS  int64 `json:"total_runtime_timeout_ms"`
-	SerialOutputLimitBytes int   `json:"serial_output_limit_bytes"`
-	TelemetryEventLimit    int   `json:"telemetry_event_limit"`
-	APITimeoutMS           int64 `json:"api_timeout_ms"`
-	ShutdownGraceMS        int64 `json:"shutdown_grace_ms"`
-	CleanupTimeoutMS       int64 `json:"cleanup_timeout_ms"`
-	MaxConcurrentVMs       int   `json:"max_concurrent_vms"`
-	MaxDiskMB              int   `json:"max_disk_mb"`
+	VCPUs                  int    `json:"vcpus"`
+	MemoryMB               int    `json:"memory_mb"`
+	BootTimeoutMS          int64  `json:"boot_timeout_ms"`
+	TotalRuntimeTimeoutMS  int64  `json:"total_runtime_timeout_ms"`
+	SerialOutputLimitBytes int    `json:"serial_output_limit_bytes"`
+	TelemetryEventLimit    int    `json:"telemetry_event_limit"`
+	APITimeoutMS           int64  `json:"api_timeout_ms"`
+	ShutdownGraceMS        int64  `json:"shutdown_grace_ms"`
+	CleanupTimeoutMS       int64  `json:"cleanup_timeout_ms"`
+	MaxConcurrentVMs       int    `json:"max_concurrent_vms"`
+	MaxDiskMB              int    `json:"max_disk_mb"`
 	PolicyDigest           string `json:"policy_digest"`
 }
 
