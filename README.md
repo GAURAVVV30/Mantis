@@ -1,160 +1,209 @@
-# Mantis
-
-**MANTIS** (**M**alware **A**nalysis & **N**etwork **T**hreat **I**nvestigation **S**ystem) is a local-first, offline-capable malware analysis and forensic investigation platform written in Go.
-
-## Current Status
-
-- **Stage 0 (Repository Audit & Architecture Baseline):** Verified
-- **Stage 1 (Project Foundation & Go Orchestrator):** Verified
-- **Stage 2 (Sample Ingestion & Case Management):** Verified
-- **Stage 3 (Evidence Storage & Provenance):** Verified
-- **Stage 4 (Sandbox Runtime Abstraction & Firecracker Integration):** Verified (mock/unit verified; live VM test requires host `firecracker` + kernel/rootfs)
-- **Stage 5 (Network Isolation & INetSim Integration):** Verified (mock/unit verified; live netns/INetSim test requires `CAP_NET_ADMIN` + `inetsim`)
-- **Stage 6 (Execution Controller & Detonation Lifecycle):** Verified (mock/fake-runtime verified; live VM/netns execution requires Stage 4+5 host prerequisites)
-- **Stage 7 (Telemetry & Behavioral Monitoring):** Verified (unit/UDS/Stage-6 integration verified; live in-guest eBPF agent requires Stage 4+5 host prerequisites)
-- **Stage 8 (Telemetry Processing & Correlation):** Verified (deterministic normalization, correlation rules, factual behavioral records, derived evidence)
-- **Stage 9 (Threat Intelligence & Local Knowledge Base):** Verified (offline-first local KB, MANTIS JSON & STIX 2.1 bounded importers, provenance/conflict/freshness tracking, Stage 8 enrichment)
-- **Stage 10 (Local AI Analysis & RAG):** Verified (loopback Ollama/`llama.cpp` adapter, case-scoped RAG, prompt-injection delimiting, strict JSON & citation validation; live Ollama test host-gated)
-- **Stage 11 (MITRE ATT&CK Mapping & Risk Assessment):** Verified (versioned local ATT&CK dataset store, deterministic & AI-validated mapping, 5-factor explainable risk model, reassessment history)
-- **Stage 12 (XML Forensic Report Generation):** Verified (`mantis-forensic-report-v1.xsd`, XXE-safe pure-Go XSD validator, canonical SHA-256 digest, immutable revisions, Stage 3 derived evidence)
-- **Stage 13 (Analyst Interface & Investigation Experience):** Verified (loopback `/api/v1/*` REST API + embedded offline ES2022 Web UI on `mantis serve`, strict CSP, `textContent`-only DOM; live browser E2E requires Node/Playwright)
-- **Stage 14 (Security Hardening & Adversarial Validation):** Verified (Stages 0–13 security audit, `F-14-001`–`F-14-004` remediations, adversarial regression suite; privileged KVM/netns/Ollama/browser E2E host-gated)
-- **Stage 15 (End-to-End Integration & Release):** Verified (full E2E & degradation tests, reproducible `make release` with `SHA256SUMS` & `sbom-modules.json`, [docs/release-notes.md](docs/release-notes.md); `RELEASE_READY_FOR_REVIEW`)
-- **Stage 16 (Architecture Gap Audit & Readiness):** Verified (read-only audit in `audit/`)
-- **Stage 17 (Secure Archive Intake & Controlled Guest Transfer):** Verified (`internal/intake`, metadata-only `zip`/`tar`/`gzip` validation without host extraction, authenticated `UDSGuestTransport`, `/api/v1/intake/*` APIs & `#intake` UI)
-- **Stage 18 (Secure Guest-Side Archive Processing):** Verified (`internal/guestextract`, bounded guest-only `zip`/`tar`/`gzip` extraction, decompression-bomb/traversal/symlink/collision guards, nested archive limits, UDS RPC & Stage 3 derived manifest provenance)
-- **Stage 19 (Static Malware Analysis Pipeline):** Verified (`internal/staticanalysis`, panic-guarded `debug/pe` & `debug/elf`, entropy/W+X/overlay, bounded strings, embedded signatures, local static rules, Stage 18 manifest batch integration)
-- **Stage 20 (Controlled Dynamic Analysis & Detonation):** Verified (`internal/detonation`, policy-enforced disposable microVM lifecycle, fail-closed `VerifyIsolation` gating, `UDSGuestLauncher`, normalized timeline/trust/findings, deterministic cleanup + `Reconcile`, Stage 3 derived provenance, `/api/v1/detonation/*`)
-- **Stage 21 (Kernel Malware Analysis Profile):** Verified (`internal/kernelprofile`, immutable guest kernel profile registry, ELF/`.modinfo`/`vermagic` compatibility checks, capability detection, 7-level guest-compromise-aware trust model, crash/integrity classification, `/api/v1/kernel/*`)
-- **Stage 22 (Telemetry Data Lake & Parquet Storage):** Verified (`internal/datalake`, 4-layer raw/norm/Parquet/catalog pipeline, pure-Go `PAR1` Parquet writer+reader with `gzip`/`uncompressed`, low-cardinality partitioning, SHA-256 integrity manifests, bounded queue/backpressure/DLQ, retention with `PreservationHold`, `/api/v1/datalake/*`)
-- **Stage 23 (DuckDB + Polars Telemetry Analytics Engine):** Verified (`internal/analytics` + `analytics/mantis_analytics/`, allowlisted query templates, path/SQLi confinement, execution-scoped correlations, versioned derived features & lineage, `native_go` Parquet backend + locked DuckDB/Polars runner, `/api/v1/analytics/*`)
-
-See [docs/stage-status.md](docs/stage-status.md) and [docs/component-status.md](docs/component-status.md) for current details.
-
-## Repository Layout
-
-```text
-mantis/
-├── cmd/mantis/           # CLI entrypoint
-├── internal/
-│   ├── ai/               # Stage 10 local AI adapter, case-scoped RAG & citation validator
-│   ├── analyst/          # Stage 13 loopback REST API & embedded offline Web UI
-│   ├── app/              # Application wiring & lifecycle state machine
-│   ├── attack/           # Stage 11 versioned ATT&CK dataset store & behavioral mapper
-│   ├── cases/            # Stage 2 forensic case registration & duplicate index
-│   ├── cli/              # CLI subcommand router
-│   ├── config/           # YAML loader, MANTIS_* env overrides & validation
-│   ├── correlation/      # Stage 8 telemetry normalization & correlation engine
-│   ├── evidence/         # Stage 3 verifiable evidence vault & custody log
-│   ├── execution/        # Stage 6 controlled detonation lifecycle controller
-│   ├── health/           # HTTP /healthz and /readyz handlers
-│   ├── ingest/           # Stage 2 sample validation, audit logs & orchestration
-│   ├── intel/            # Stage 9 offline-first threat intel KB & Stage 8 enrichment
-│   ├── interfaces/       # Minimal module contracts (Stages 2–12)
-│   ├── logger/           # Structured log/slog logger
-│   ├── network/          # Stage 5 isolated netns/nftables & INetSim controller
-│   ├── platform/         # OS signal handling
-│   ├── report/           # Stage 12 XSD-validated XML forensic report generator
-│   ├── risk/             # Stage 11 explainable risk assessment & history
-│   ├── sample/           # Stage 2 magic-byte ID & content-addressed store
-│   ├── sandbox/          # Stage 4 sandbox runtime & Firecracker adapter
-│   └── telemetry/        # Stage 7 bounded telemetry collector & guest UDS transport
-├── configs/              # Example YAML configuration
-├── docs/                 # Architecture, status, dependency & security docs
-├── scripts/              # Verification scripts
-└── tests/                # Foundation integration tests
-```
-
-## Quick Start (Stage 1)
-
-### Build
-
-```bash
-make build
-```
-
-### CLI Commands
-
-Note: The Stage 1 specification lists `maa` command examples (`maa version`, `maa config validate`, `maa doctor`, `maa serve`). In this repository, the compiled binary is `mantis`:
-
-```bash
-./bin/mantis version
-./bin/mantis config validate --config configs/config.example.yaml
-./bin/mantis doctor --config configs/config.example.yaml
-./bin/mantis serve --config configs/config.example.yaml
-./bin/mantis sample ingest --config configs/config.example.yaml /path/to/sample.bin
-./bin/mantis sample ingest --config configs/config.example.yaml --json /path/to/sample.bin
-./bin/mantis case list --config configs/config.example.yaml
-./bin/mantis case get --config configs/config.example.yaml <CASE-ID>
-./bin/mantis evidence list --config configs/config.example.yaml [--case <CASE-ID>]
-./bin/mantis evidence inspect --config configs/config.example.yaml <EVIDENCE-ID>
-./bin/mantis evidence verify --config configs/config.example.yaml (<EVIDENCE-ID> | --case <CASE-ID>)
-./bin/mantis evidence manifest --config configs/config.example.yaml <CASE-ID>
-./bin/mantis evidence finalize --config configs/config.example.yaml <EVIDENCE-ID>
-./bin/mantis sandbox check --config configs/config.example.yaml
-./bin/mantis sandbox status --config configs/config.example.yaml
-./bin/mantis network check --config configs/config.example.yaml
-./bin/mantis network status --config configs/config.example.yaml
-./bin/mantis execution start --config configs/config.example.yaml --case <CASE-ID> --evidence <EVIDENCE-ID>
-./bin/mantis execution status --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis execution cancel --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis execution list --config configs/config.example.yaml
-./bin/mantis telemetry status --config configs/config.example.yaml
-./bin/mantis telemetry sources --config configs/config.example.yaml
-./bin/mantis telemetry inspect --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis telemetry process --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis telemetry correlations --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis telemetry behavior --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis telemetry processing-status --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis intel import --config configs/config.example.yaml /path/to/feed.json
-./bin/mantis intel lookup --config configs/config.example.yaml <INDICATOR>
-./bin/mantis intel sources --config configs/config.example.yaml
-./bin/mantis intel status --config configs/config.example.yaml
-./bin/mantis intel verify --config configs/config.example.yaml
-./bin/mantis intel enrich --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis ai status --config configs/config.example.yaml
-./bin/mantis ai models --config configs/config.example.yaml
-./bin/mantis ai analyze --config configs/config.example.yaml --case <CASE-ID> [--execution <EXECUTION-ID>]
-./bin/mantis ai analysis --config configs/config.example.yaml <ANALYSIS-ID>
-./bin/mantis attack status --config configs/config.example.yaml
-./bin/mantis attack dataset validate --config configs/config.example.yaml /path/to/attack.json
-./bin/mantis attack dataset import --config configs/config.example.yaml /path/to/attack.json
-./bin/mantis attack map --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis attack techniques --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis risk assess --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis risk show --config configs/config.example.yaml <ASSESSMENT-ID>
-./bin/mantis risk history --config configs/config.example.yaml <EXECUTION-ID>
-./bin/mantis report generate --config configs/config.example.yaml [--execution <EXECUTION-ID>] <CASE-ID>
-./bin/mantis report list --config configs/config.example.yaml [<CASE-ID>]
-./bin/mantis report inspect --config configs/config.example.yaml <REPORT-ID>
-./bin/mantis report validate --config configs/config.example.yaml /path/to/report.xml
-./bin/mantis report verify --config configs/config.example.yaml <REPORT-ID>
-```
-
-### Stage 4 Host Prerequisites (Firecracker)
-
-Live microVM execution requires a Linux host with:
-
-1. `/dev/kvm` character device with read/write access for the service user.
-2. `firecracker` binary in `PATH` (or configured via `sandbox.firecracker_bin`).
-3. `jailer` binary when `sandbox.require_jailer: true` (recommended for production).
-4. Trusted guest kernel image (`sandbox.kernel_path`) and read-only base rootfs (`sandbox.rootfs_path`).
-
-To run the optional live Firecracker VM integration test:
-
-```bash
-MANTIS_TEST_KERNEL_PATH=/path/to/vmlinux MANTIS_TEST_ROOTFS_PATH=/path/to/rootfs.ext4 go test -v ./tests -run TestStage4LiveFirecrackerMicroVMLifecycle
-```
-
-### Health & Readiness Endpoints
-
-When `mantis serve` is running (bound to `127.0.0.1:8080` by default):
-
-- `GET /healthz` — Liveness probe
-- `GET /readyz` — Readiness probe (returns `503 Service Unavailable` during startup/shutdown)
-
-### Verification
-
-```bash
+MANTIS
+Local-First Malware Analysis Orchestration
+MANTIS is a Go-based, local-first malware analysis orchestration platform designed to coordinate static triage, controlled dynamic analysis, evidence handling, threat-intelligence retrieval, and analyst-assisted reporting in an auditable workflow.
+Status: Active development · Runtime validation: In progress
+Primary language: Go
+Dynamic-analysis target: Firecracker + Jailer + KVM
+AI/RAG: Local Ollama model; advisory only
+Overview
+Malware analysis is not a single-tool operation. Analysts must preserve samples, collect artifacts, run controlled experiments, correlate findings, and produce defensible reports—without exposing the analysis host to untrusted code.
+MANTIS aims to orchestrate this workflow through deterministic Go services, explicit policy and approval gates, isolated execution, evidence provenance, and optional local AI assistance.
+Automation coordinates analysis; it must not silently become authority to execute untrusted code.
+MANTIS is an evolving research and engineering project. Implementation, offline tests, and live host validation are separate milestones. A passing mock or unit test does not prove operational containment.
+Design Principles
+Local-first: Keep analysis, retrieval, and model inference on the analyst-controlled system.
+Fail closed: Missing isolation, runtime, policy, or verification prerequisites block execution.
+Explicit approval: Sensitive host provisioning and execution require operator authorization.
+Evidence before conclusions: Findings are tied to observable artifacts and provenance.
+Deterministic authority: Go policy/state-machine logic controls transitions; an LLM cannot approve or execute actions.
+Least privilege: Use narrow, typed guest tasks rather than arbitrary host or guest shell execution.
+No public egress by default: Dynamic-analysis networking is intended to be isolated and routed to controlled simulation services.
+Honest validation: Distinguish implemented, tested, and live-validated capabilities.
+Architecture
+Analyst / CLI
+     |
+Go Orchestrator
+     |
+ +---+-------------+----------------+
+ |                 |                |
+Case & Evidence  Policy/Approval  Static Analysis
+ |                 |                |
+ +-----------------+----------------+
+                   |
+          Dynamic Analysis Gate
+                   |
+       Preflight -> Provision -> Verify
+                   |
+           Firecracker + Jailer
+                   |
+            Isolated Guest VM
+                   |
+       Typed Guest Task / Telemetry
+                   |
+      Controlled Network + INetSim
+                   |
+    Evidence Normalization / Correlation
+                   |
+       Local RAG / Knowledge Retrieval
+                   |
+       Local SLM (advisory interpretation)
+                   |
+          XML / JSON / Reports
+                   |
+             Cleanup & Audit
+Authority Boundaries
+Component
+Responsibility
+Authority
+Go orchestrator
+Workflow and state transitions
+Coordinates approved actions
+Policy and approval layer
+Evaluate prerequisites and authorization
+May block; cannot bypass safeguards
+Firecracker/Jailer
+Isolated guest execution boundary
+Runs only after approval and preflight
+Guest task controller
+Executes constrained allowlisted tasks
+No arbitrary model-generated shell
+RAG
+Retrieves knowledge and references
+Context only; not proof or authorization
+Local SLM
+Summarizes and explains grounded evidence
+Advisory only
+Evidence subsystem
+Records artifacts and provenance
+Supports observed facts and source lineage
+Intended Analysis Workflow
+Intake: Create a case and record sample metadata.
+Preservation: Hash and stage the sample; guard against mutation between verification and use.
+Static triage: Inspect metadata and run configured static-analysis integrations.
+Policy evaluation: Determine whether dynamic analysis is warranted and prerequisites are satisfied.
+Approval: Obtain explicit authorization for gated host provisioning or execution.
+Preflight: Verify required binaries, KVM access, guest assets, configuration, and isolation prerequisites.
+Isolation provisioning: Create a per-run network boundary and verify routes, firewall policy, and egress restrictions.
+Dynamic analysis: Launch a Firecracker microVM through Jailer and execute only a constrained guest task.
+Network simulation: Route guest traffic to a dedicated isolated INetSim instance; do not treat a host-global service as isolated.
+Collection: Gather guest and network telemetry with provenance and integrity checks.
+Correlation: Create deterministic evidence relationships from observed data.
+Knowledge-assisted analysis: Retrieve relevant CTI and documentation; optionally use the local model to interpret grounded evidence.
+Reporting: Produce structured reports and analyst-readable summaries.
+Teardown: Remove only run-owned resources, verify cleanup, and preserve an audit trail.
+AI and Retrieval
+MANTIS uses local retrieval and generation rather than requiring model training as a prerequisite.
+Runtime: Ollama
+Configured model: granite4.1:3b (digest pinned in project configuration)
+Retrieval: LocalHashEmbedder and Reciprocal Rank Fusion (RRF), as reported in project implementation
+Role: Evidence-grounded summarization, explanation, and analyst assistance
+The model is not a policy engine. It must not authorize execution or host changes, issue arbitrary shell commands, alter isolation settings, invent telemetry, create unsupported factual graph edges, or silently switch to cloud inference or another model.
+Treat CTI, sample strings, reports, and retrieved content as untrusted input.
+Isolation and Safety Model
+Dynamic analysis is designed around Firecracker, Jailer, and KVM. The intended security posture includes:
+No Docker, gVisor, QEMU, or host-process fallback for the required microVM path.
+Per-run network isolation and default-deny public egress.
+Explicit IPv4 and IPv6 policy verification.
+Dedicated isolated INetSim lifecycle and configuration.
+Approval-bound, replay-resistant provisioning.
+Ownership-checked rollback and cleanup.
+Immutable staging or same-byte/hash verification at consumption.
+No host-global network or service modifications as a shortcut.
+No containment claim until live validation has succeeded.
+Do not submit real malware to an unvalidated environment. Use benign fixtures and controlled acceptance tests while runtime containment remains unverified.
+Evidence and Reporting
+The evidence pipeline is intended to preserve source and collection method, hashes, timestamps, case/run identifiers, integrity and custody transitions, deterministic correlation rationale, and the distinction between observed facts, analyst interpretation, and model-generated suggestions.
+Structured XML output is intended to be schema-validated. Reports should distinguish suspicious, dynamic analysis recommended, and confirmed malicious rather than conflating these labels.
+Development Status
+The snapshot below reflects previously reported development progress and is not an independent audit of the current repository.
+Reported implemented / tested
+Go orchestration and case/evidence foundations.
+Local RAG retrieval and advisory model integration.
+Deterministic evidence correlation.
+Firecracker/Jailer runtime and network-isolation groundwork.
+Approval-bound provisioning and fail-closed acceptance paths.
+Focused tests, formatting, build, and race-test checks reported passing for selected stages.
+Not yet demonstrated as end-to-end live validated
+Per-run network namespace provisioning and enforcement on the target host.
+Dedicated INetSim running inside the intended isolated topology.
+Firecracker launched under required Jailer controls with a benign guest boot.
+Guest task execution and telemetry collection through the complete path.
+End-to-end cleanup and containment verification after a live run.
+Known validation issue
+A previously reported verification run failed two Parquet trust-preservation round-trip tests (gzip and uncompressed). Treat this as unresolved until a regression test passes.
+Use explicit runtime states such as IMPLEMENTED, TESTED_OFFLINE, LIVE_VALIDATED, BLOCKED, and FAILED. Do not infer LIVE_VALIDATED from mocks, fixtures, or unit tests.
+Repository Layout
+The tree evolves; the current checkout is authoritative. Reported package areas include:
+cmd/
+internal/
+  cases/
+  evidence/
+  staticanalysis/
+  detonation/
+  kernelprofile/
+  sandbox/
+  network/
+  intel/
+  ai/
+  report/
+  datalake/
+  analytics/
+  analyst/
+  cli/
+  yara/
+scripts/
+docs/
+Do not assume every directory or integration is production-ready. Confirm enabled integrations in the current repository.
+Prerequisites
+The intended dynamic-analysis environment requires:
+Go toolchain matching go.mod
+Firecracker and Jailer
+Linux with KVM and authorized /dev/kvm access
+Verified guest kernel and root filesystem assets
+Namespace and firewall tooling used by the isolation implementation
+INetSim deployed as a dedicated per-run or isolated service
+Ollama and the configured local model for AI-assisted features (optional for deterministic analysis)
+Dynamic analysis must fail closed if mandatory isolation prerequisites are missing.
+Build and Test
+From the repository root:
+gofmt -w .
+go vet ./...
+go build ./...
+go test -race -count=1 ./...
 ./scripts/verify.sh
-```
+Run the documented verification command and inspect failures. A partial or mocked test suite is not live sandbox validation. Review host-side effects before running commands that provision namespaces, routes, firewall rules, or virtual machines.
+Configuration
+Use the project's example configuration and documentation as authoritative for supported options. Before enabling dynamic analysis, review:
+Whether Jailer is mandatory and enforced.
+Guest asset hashes and compatibility.
+Approval and replay-protection settings.
+IPv4 and IPv6 egress controls.
+INetSim binding and isolation.
+Cleanup ownership and rollback.
+Local model name and digest.
+Evidence retention and redaction.
+Do not expose Ollama or analysis services on 0.0.0.0 merely to bridge a development sandbox. Prefer documented, narrowly scoped, explicitly approved connectivity.
+Roadmap
+[ ]
+Resolve Parquet trust-preservation regression.
+[ ]
+Live-validate per-run namespace provisioning and egress enforcement.
+[ ]
+Validate dedicated INetSim confinement and guest DNS routing.
+[ ]
+Perform benign Firecracker/Jailer boot acceptance.
+[ ]
+Validate typed guest task execution and telemetry integrity.
+[ ]
+Complete benign end-to-end run, report generation, and teardown.
+[ ]
+Publish reproducible validation evidence and supported-host matrix.
+Security Disclosure
+Do not publish malware samples, credentials, host-sensitive configuration, or unredacted forensic artifacts in public issues.
+For vulnerabilities affecting MANTIS, contact maintainers privately where a security contact is available. Until a dedicated contact is published, avoid posting exploit details or sensitive host data in public trackers.
+Disclaimer
+MANTIS is an evolving research and engineering project. It does not guarantee malware containment, detection accuracy, or forensic admissibility. Use only on systems and samples you are authorized to analyze. Validate isolation on a dedicated, appropriately controlled host before handling malicious specimens.
+License
+No license has been specified here. Add a license file and update this section before distribution. Without an explicit license, standard copyright restrictions apply.
+MANTIS
+Controlled execution. Traceable evidence. Analyst-led conclusions. 
